@@ -11,7 +11,7 @@ import { useAuth } from '@/lib/authContext';
 import { logActivity, getAbnormalStatus } from '@/lib/database';
 import { Doctor, fetchDoctorByUser, areaLabel } from '@/lib/doctors';
 import {
-  LabReportDocument, ReportData, Signatory, formatReportDate, formatReportDateTime,
+  LabReportDocument, ReportData, Signatory, formatReportDateTime,
 } from '@/components/LabReport';
 
 interface RequestedTest { section: string; test_name: string }
@@ -208,7 +208,7 @@ export default function DoctorDashboardPage() {
         unit: x.unit,
       })),
       billingStatus: 'paid', // only paid results can be released
-      dateReleased: formatReportDate(lastRelease ? new Date(lastRelease) : new Date()),
+      dateReleased: lastRelease ? formatReportDateTime(new Date(lastRelease)) : '',
     };
 
     // The two MedTechs who signed it (migration 014). Without that migration the

@@ -141,13 +141,21 @@ interface LabReportDocumentProps {
   report: ReportData;
   encoder: Signatory | null;
   qualityChecker: Signatory | null;
+  /** True while the results are not released yet: shows a DRAFT banner. */
+  draft?: boolean;
 }
 
 export const LabReportDocument = forwardRef<HTMLDivElement, LabReportDocumentProps>(
-  function LabReportDocument({ report, encoder, qualityChecker }, ref) {
+  function LabReportDocument({ report, encoder, qualityChecker, draft = false }, ref) {
     return (
       <div ref={ref} id="report-content" className="bg-white shadow-lg">
         <div style={{ fontFamily: "'Times New Roman', Times, serif", fontSize: "10pt", color: "#000", padding: "24px 28px" }}>
+
+          {draft && (
+            <div style={{ border: "2px dashed #b45309", background: "#fffbeb", color: "#92400e", textAlign: "center", fontFamily: "Arial, sans-serif", fontSize: "10pt", fontWeight: "bold", padding: "6px", marginBottom: "10px", letterSpacing: "1px" }}>
+              DRAFT — NOT YET RELEASED · Not valid as an official report
+            </div>
+          )}
 
           {/* ── HEADER ── */}
           <div style={{ borderBottom: "2px solid #000", paddingBottom: "10px", marginBottom: "8px" }}>
@@ -202,7 +210,9 @@ export const LabReportDocument = forwardRef<HTMLDivElement, LabReportDocumentPro
                   <td style={{ color: "#555", paddingBottom: "3px" }}>Clinician</td>
                   <td>:</td>
                   <td style={{ paddingBottom: "3px" }}>{report.physician}</td>
-                  <td></td><td></td><td></td>
+                  <td style={{ color: "#555", paddingBottom: "3px" }}>Released</td>
+                  <td>:</td>
+                  <td style={{ paddingBottom: "3px" }}>{report.dateReleased || "Not yet released"}</td>
                 </tr>
                 <tr>
                   <td style={{ color: "#555" }}>Date Requested</td>

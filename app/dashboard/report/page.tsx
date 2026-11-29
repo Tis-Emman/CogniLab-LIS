@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useRef, useEffect } from "react";
-import { Eye, Printer, FlaskConical, CheckSquare, Square } from "lucide-react";
+import { Eye, Printer, FlaskConical, CheckSquare, Square, Save, FileDown } from "lucide-react";
 import { useReactToPrint } from "react-to-print";
 import { fetchTestResults, fetchPatients, fetchBilling, releaseTestResults } from "@/lib/database";
 import { useAuth } from "@/lib/authContext";
@@ -169,7 +169,6 @@ const STATUS_STYLES: Record<string, { bg: string; text: string; label: string }>
 
 
 export default function PrintReportPage() {
-  const [selectedReport, setSelectedReport] = useState<ReportData | null>(null);
   const [showPreview, setShowPreview] = useState(false);
   const [selectedPatientId, setSelectedPatientId] = useState<string>("");
   const [testResults, setTestResults] = useState<any[]>([]);
@@ -193,6 +192,9 @@ export default function PrintReportPage() {
   const [medtechList, setMedtechList] = useState<Medtech[]>(MEDTECH_LIST);
   const { user } = useAuth();
   const [releasing, setReleasing] = useState(false);
+  // Save & Release: inline confirmation step, then a success / error message
+  const [confirmingRelease, setConfirmingRelease] = useState(false);
+  const [releaseMessage, setReleaseMessage] = useState<{ kind: "success" | "error"; text: string } | null>(null);
 
   // A record belongs to the patient by id when linked (migration 004), else by name.
   const ofPatient = (rec: any, patient: any) =>
@@ -284,9 +286,13 @@ export default function PrintReportPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedPatientId]);
 
-  // When a patient is selected, populate their approved/released results for the checklist
+  // When a patient is selected, populate their approved/released results for the checklist.
+  // When the data is only refreshed for the SAME patient (e.g. right after Save & Release),
+  // keep the ticked results and the open preview instead of starting over.
+  const checklistPatientRef = useRef<string>("");
   useEffect(() => {
     if (!selectedPatientId) {
+      checklistPatientRef.current = "";
       setPatientResults([]);
       setSelectedResultIds(new Set());
       return;
@@ -297,11 +303,30 @@ export default function PrintReportPage() {
       (r) => ofPatient(r, patient) && (r.status === "approved" || r.status === "released")
     );
     setPatientResults(eligible);
-    // Default: select all eligible results
+    if (checklistPatientRef.current === selectedPatientId) {
+      const stillThere = new Set(eligible.map((r: any) => r.id));
+      setSelectedResultIds((prev) => new Set([...prev].filter((id) => stillThere.has(id))));
+      return;
+    }
+    checklistPatientRef.current = selectedPatientId;
+    // New patient: select all eligible results
     setSelectedResultIds(new Set(eligible.map((r: any) => r.id)));
     setShowPreview(false);
-    setSelectedReport(null);
+    setConfirmingRelease(false);
+    setReleaseMessage(null);
   }, [selectedPatientId, testResults, patients]);
+
+  // Signatories picked by hand survive a data refresh for the same patient
+  // (e.g. after Save & Release), so Print uses the same names that were released.
+  const manualPickRef = useRef<{ patientId: string; m1: Medtech | null; m2: Medtech | null }>({ patientId: "", m1: null, m2: null });
+  const pickMedtech = (slot: 1 | 2, m: Medtech | null) => {
+    const prev = manualPickRef.current.patientId === selectedPatientId
+      ? manualPickRef.current
+      : { patientId: selectedPatientId, m1: null, m2: null };
+    manualPickRef.current = slot === 1 ? { ...prev, m1: m } : { ...prev, m2: m };
+    if (slot === 1) { setMedtech1(m); setMedtech1Manual(true); }
+    else { setMedtech2(m); setMedtech2Manual(true); }
+  };
 
   // Auto-resolve medtechs when patient is selected
   useEffect(() => {
@@ -310,6 +335,8 @@ export default function PrintReportPage() {
       setMedtech2(null);
       setMedtech1Raw("");
       setMedtech2Raw("");
+      setMedtech1Manual(false);
+      setMedtech2Manual(false);
       return;
     }
     const patient = patients.find((p) => p.id === selectedPatientId);
@@ -335,10 +362,11 @@ export default function PrintReportPage() {
 
     setMedtech1Raw(String(createdBy));
     setMedtech2Raw(String(checkedBy));
-    setMedtech1(resolveMedtechValue(createdBy, directory, medtechList));
-    setMedtech2(resolveMedtechValue(checkedBy, directory, medtechList));
-    setMedtech1Manual(false);
-    setMedtech2Manual(false);
+    const manual = manualPickRef.current.patientId === selectedPatientId ? manualPickRef.current : null;
+    setMedtech1(manual?.m1 ?? resolveMedtechValue(createdBy, directory, medtechList));
+    setMedtech2(manual?.m2 ?? resolveMedtechValue(checkedBy, directory, medtechList));
+    setMedtech1Manual(!!manual?.m1);
+    setMedtech2Manual(!!manual?.m2);
   }, [selectedPatientId, patientResults, testRequests, qualityChecks, patients, directory, medtechList]);
 
   const formatDate = formatReportDate;
@@ -402,7 +430,12 @@ export default function PrintReportPage() {
           }))
         : [{ section: "GENERAL", name: "No test results selected", result: "-", referenceRange: "-", unit: "-" }],
       billingStatus: allTestsPaid ? "paid" : "unpaid",
-      dateReleased: formatDate(now),
+      // Shown only once every result on the report is released (newest release time)
+      dateReleased: (() => {
+        if (chosenResults.length === 0 || chosenResults.some((r) => r.status !== "released")) return "";
+        const last = Math.max(...chosenResults.map((r) => new Date(r.updated_at ?? r.created_at ?? 0).getTime()));
+        return last > 0 ? formatDateTime(new Date(last)) : "";
+      })(),
     };
   };
 
@@ -477,44 +510,75 @@ export default function PrintReportPage() {
   })();
   const hasUnpaid = selectedUnpaidTests.length > 0;
 
-  // After the print dialog closes, confirm and mark the printed results as Released.
-  // (Browsers don't report whether printing actually happened, so we ask.)
-  const releaseAfterPrint = async () => {
-    if (!isSeniorMedtech(user)) return; // only Senior MedTechs release (also enforced in the database)
-    const toRelease = patientResults
-      .filter((r) => selectedResultIds.has(r.id) && r.status !== "released")
-      .map((r) => r.id);
-    if (toRelease.length === 0) return;
-    const ok = window.confirm(
-      `Was the report printed successfully?\n\nClick OK to mark ${toRelease.length} result(s) as RELEASED. ` +
-      `Released results become visible to the requesting doctor.`
-    );
-    if (!ok) return;
+  // ── Save & Release / Print / Save as PDF ─────────────────────────────────
+  // Saving (releasing) is its own step. Print and Save as PDF never change data and
+  // are only available once every result on the report is released, so a paper or
+  // PDF copy can't exist for results the doctor can't see yet.
+  const selectedResults = patientResults.filter((r) => selectedResultIds.has(r.id));
+  const unreleasedSelected = selectedResults.filter((r) => r.status !== "released");
+  const allSelectedReleased = selectedResults.length > 0 && unreleasedSelected.length === 0;
+  const isSenior = isSeniorMedtech(user);
+  const signatoriesOk = !!medtech1 && !!medtech2 && medtech1.id !== medtech2.id;
+  const canRelease = isSenior && signatoriesOk && !hasUnpaid && selectedQCStatus === "eligible" && unreleasedSelected.length > 0;
+  const canPrint = isSenior && signatoriesOk && allSelectedReleased;
+
+  const saveAndRelease = async () => {
+    if (!canRelease || releasing) return; // Senior MedTech only (also enforced in the database)
     setReleasing(true);
+    setReleaseMessage(null);
     const signers =
       `Signatories: encoder ${medtech1?.displayName ?? "—"}${medtech1Manual ? " (picked manually)" : ""}, ` +
       `QC ${medtech2?.displayName ?? "—"}${medtech2Manual ? " (picked manually)" : ""}`;
-    await releaseTestResults(toRelease, user, signers);
+    const ids = unreleasedSelected.map((r) => r.id);
+    const { released, error } = await releaseTestResults(ids, user, signers);
     await loadReportData();
     setReleasing(false);
+    setConfirmingRelease(false);
+    if (error || released === 0) {
+      setReleaseMessage({
+        kind: "error",
+        text: `Nothing was released${error ? `: ${error}` : ". You may not have permission, or the results changed. Refresh and try again."}`,
+      });
+    } else if (released < ids.length) {
+      setReleaseMessage({
+        kind: "error",
+        text: `Only ${released} of ${ids.length} result(s) were released. Refresh the page and check the remaining results.`,
+      });
+    } else {
+      setReleaseMessage({
+        kind: "success",
+        text: `Report saved. ${released} result(s) released and now visible to the requesting doctor. You can print it or save it as PDF.`,
+      });
+    }
   };
 
+  const reportPatient = patients.find((p) => p.id === selectedPatientId);
   const handlePrint = useReactToPrint({
     contentRef: reportContentRef,
-    documentTitle: "CogniLab Laboratory Report",
-    onAfterPrint: releaseAfterPrint,
+    // Also the suggested file name when "Save as PDF" is chosen in the print window
+    documentTitle: reportPatient
+      ? `CogniLab Report - ${reportPatient.last_name}, ${reportPatient.first_name} - ${formatDate(new Date())}`
+      : "CogniLab Laboratory Report",
   });
+
+  const printReport = () => { if (canPrint) handlePrint(); };
+
+  // Live report: rebuilt from the latest data, so it updates right after Save & Release
+  const previewReport = showPreview && selectedPatientId ? buildReportData(selectedPatientId) : null;
 
   const togglePreview = () => {
     if (!selectedPatientId) { alert("Please select a patient"); return; }
     if (selectedResultIds.size === 0) { alert("Please select at least one test result to include in the report."); return; }
-    if (showPreview) {
-      setSelectedReport(null);
-      setShowPreview(false);
-    } else {
-      setSelectedReport(buildReportData(selectedPatientId));
-      setShowPreview(true);
-    }
+    setShowPreview((v) => !v);
+    setConfirmingRelease(false);
+    setReleaseMessage(null);
+  };
+
+  // Changing the ticked results closes the preview, so a report is always saved as previewed
+  const resetPreview = () => {
+    setShowPreview(false);
+    setConfirmingRelease(false);
+    setReleaseMessage(null);
   };
 
   // Toggle a single result
@@ -524,8 +588,7 @@ export default function PrintReportPage() {
       if (next.has(id)) next.delete(id); else next.add(id);
       return next;
     });
-    setShowPreview(false);
-    setSelectedReport(null);
+    resetPreview();
   };
 
   // Select / deselect all
@@ -535,8 +598,7 @@ export default function PrintReportPage() {
     } else {
       setSelectedResultIds(new Set(patientResults.map((r) => r.id)));
     }
-    setShowPreview(false);
-    setSelectedReport(null);
+    resetPreview();
   };
 
   return (
@@ -567,8 +629,7 @@ export default function PrintReportPage() {
                     setPatientSearch(e.target.value);
                     setShowPatientDropdown(true);
                     setSelectedPatientId("");
-                    setShowPreview(false);
-                    setSelectedReport(null);
+                    resetPreview();
                     setPatientResults([]);
                     setSelectedResultIds(new Set());
                   }}
@@ -802,11 +863,7 @@ export default function PrintReportPage() {
                       </p>
                       <select
                         value={medtech1?.id ?? ""}
-                        onChange={(e) => {
-                          const m = medtechList.find((x) => x.id === e.target.value) ?? null;
-                          setMedtech1(m);
-                          setMedtech1Manual(true);
-                        }}
+                        onChange={(e) => pickMedtech(1, medtechList.find((x) => x.id === e.target.value) ?? null)}
                         className="mt-2 w-full px-3 py-2 border border-yellow-300 rounded-lg text-sm text-gray-800 bg-white"
                       >
                         <option value="">Select medical technologist…</option>
@@ -835,11 +892,7 @@ export default function PrintReportPage() {
                       </p>
                       <select
                         value={medtech2?.id ?? ""}
-                        onChange={(e) => {
-                          const m = medtechList.find((x) => x.id === e.target.value) ?? null;
-                          setMedtech2(m);
-                          setMedtech2Manual(true);
-                        }}
+                        onChange={(e) => pickMedtech(2, medtechList.find((x) => x.id === e.target.value) ?? null)}
                         className="mt-2 w-full px-3 py-2 border border-yellow-300 rounded-lg text-sm text-gray-800 bg-white"
                       >
                         <option value="">Select medical technologist…</option>
@@ -851,38 +904,109 @@ export default function PrintReportPage() {
                   )}
                 </div>
 
-                {!isSeniorMedtech(user) && (
+                {!isSenior && (
                   <p className="text-xs text-center text-amber-700 font-medium bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
-                    🔒 Only a Senior MedTech can print and release reports. You can preview this report;
+                    🔒 Only a Senior MedTech can save, release, and print reports. You can preview this report;
                     ask a Senior MedTech (e.g. Ryza or Xavier) to release it.
                   </p>
                 )}
                 {(!medtech1 || !medtech2) && (
-                  <p className="text-xs text-center text-amber-600 font-medium">Both medical technologists are required before printing.</p>
+                  <p className="text-xs text-center text-amber-600 font-medium">Both medical technologists are required before saving or printing.</p>
                 )}
                 {medtech1 && medtech2 && medtech1.id === medtech2.id && (
                   <p className="text-xs text-center text-red-600 font-medium">The encoder and the quality checker must be different people.</p>
                 )}
-                <button
-                  onClick={handlePrint}
-                  disabled={!isSeniorMedtech(user) || !medtech1 || !medtech2 || medtech1.id === medtech2.id}
-                  className="w-full px-8 py-4 bg-gradient-to-r from-blue-500 to-blue-600 text-white rounded-xl hover:shadow-2xl hover:scale-105 active:scale-95 transition-all duration-200 font-bold text-lg flex items-center justify-center gap-3 border border-blue-400 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
-                >
-                  <Printer className="w-6 h-6" /> {releasing ? "Releasing…" : "Print Report"}
-                </button>
+
+                {/* ── Step 1: Save & Release ── */}
+                <div className="space-y-2">
+                  <p className="text-xs font-bold text-gray-500 uppercase tracking-wide">Step 1 · Save &amp; Release</p>
+                  {allSelectedReleased ? (
+                    <div className="rounded-lg border border-green-200 bg-green-50 px-3 py-2 text-xs text-green-800 font-medium">
+                      ✓ Saved and released{previewReport?.dateReleased ? ` on ${previewReport.dateReleased}` : ""}. The requesting doctor can see these results.
+                    </div>
+                  ) : confirmingRelease ? (
+                    <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 space-y-2">
+                      <p className="text-xs font-bold text-amber-900">Release these {unreleasedSelected.length} result(s)?</p>
+                      <ul className="text-xs text-amber-900 list-disc list-inside max-h-32 overflow-y-auto">
+                        {unreleasedSelected.map((r) => (
+                          <li key={r.id}>{r.test_name} <span className="text-amber-700">({r.section})</span></li>
+                        ))}
+                      </ul>
+                      <p className="text-xs text-amber-800">
+                        Released results become visible to the requesting doctor right away.
+                      </p>
+                      <div className="flex gap-2">
+                        <button
+                          onClick={saveAndRelease}
+                          disabled={!canRelease || releasing}
+                          className="flex-1 px-3 py-2 rounded-lg bg-[#3B6255] text-white text-sm font-bold hover:bg-[#2f4f44] disabled:opacity-50 disabled:cursor-not-allowed"
+                        >
+                          {releasing ? "Saving…" : "Yes, save & release"}
+                        </button>
+                        <button
+                          onClick={() => setConfirmingRelease(false)}
+                          disabled={releasing}
+                          className="flex-1 px-3 py-2 rounded-lg border border-gray-300 bg-white text-gray-700 text-sm font-semibold hover:bg-gray-50 disabled:opacity-50"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <button
+                      onClick={() => { setReleaseMessage(null); setConfirmingRelease(true); }}
+                      disabled={!canRelease}
+                      className="w-full px-6 py-3 bg-gradient-to-r from-[#3B6255] to-[#2f4f44] text-white rounded-xl hover:shadow-xl transition-all duration-200 font-bold text-base flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                      <Save className="w-5 h-5" /> Save &amp; Release ({unreleasedSelected.length})
+                    </button>
+                  )}
+                  {releaseMessage && (
+                    <p className={`text-xs font-medium rounded-lg px-3 py-2 border ${releaseMessage.kind === "success" ? "text-green-800 bg-green-50 border-green-200" : "text-red-700 bg-red-50 border-red-200"}`}>
+                      {releaseMessage.kind === "success" ? "✓ " : "⛔ "}{releaseMessage.text}
+                    </p>
+                  )}
+                </div>
+
+                {/* ── Step 2: Print / Save as PDF (released reports only) ── */}
+                <div className="space-y-2">
+                  <p className="text-xs font-bold text-gray-500 uppercase tracking-wide">Step 2 · Print or Save as PDF</p>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      onClick={printReport}
+                      disabled={!canPrint}
+                      className="px-4 py-3 bg-gradient-to-r from-blue-500 to-blue-600 text-white rounded-xl hover:shadow-xl transition-all duration-200 font-bold text-sm flex items-center justify-center gap-2 border border-blue-400 disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                      <Printer className="w-5 h-5" /> Print
+                    </button>
+                    <button
+                      onClick={printReport}
+                      disabled={!canPrint}
+                      className="px-4 py-3 bg-white text-blue-700 rounded-xl hover:bg-blue-50 transition-all duration-200 font-bold text-sm flex items-center justify-center gap-2 border-2 border-blue-500 disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                      <FileDown className="w-5 h-5" /> Save as PDF
+                    </button>
+                  </div>
+                  <p className="text-xs text-gray-500">
+                    {allSelectedReleased
+                      ? <>For a PDF, choose <span className="font-semibold">&quot;Save as PDF&quot;</span> as the destination in the print window. Printing does not change any data.</>
+                      : "Available after the report is saved and released."}
+                  </p>
+                </div>
               </div>
             )}
           </div>
         </div>
 
         {/* Report Preview */}
-        {showPreview && selectedReport && (
+        {showPreview && previewReport && (
           <div className="w-full lg:w-2/3" style={{ animation: "fadeInSlideRight 0.6s ease-out 0.3s both" }}>
             <LabReportDocument
               ref={reportContentRef}
-              report={selectedReport}
+              report={previewReport}
               encoder={medtech1}
               qualityChecker={medtech2}
+              draft={!allSelectedReleased}
             />
           </div>
         )}
@@ -899,7 +1023,7 @@ export default function PrintReportPage() {
             <li>Tests grouped by section with dual SI/Conv. unit columns</li>
             <li>Multiline results (CBC, UA, etc.) displayed line-by-line</li>
             <li>Three-column signature area (MedTech 1, MedTech 2, Pathologist)</li>
-            <li>Print-optimized — billing status hidden on print</li>
+            <li>Save &amp; Release first, then Print or Save as PDF — printing never changes data</li>
           </ul>
         </div>
       )}

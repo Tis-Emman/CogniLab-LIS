@@ -585,9 +585,17 @@ export const findAlreadyRequested = async (
   return tests.filter((t) => open.has(`${t.section}::${t.test_name.toLowerCase()}`)).map((t) => t.test_name);
 };
 
-/** Marks results as released (called when a report is printed) and syncs their requests. */
-export const releaseTestResults = async (resultIds: string[], currentUser?: any, note?: string) => {
-  if (USE_MOCK_DATA || resultIds.length === 0) return;
+/**
+ * Marks results as Released (Save & Release in Report Generation) and syncs their
+ * requests. Senior MedTech only — also enforced in the database (migration 006).
+ * Returns how many rows were actually released; a row the database refused is not counted.
+ */
+export const releaseTestResults = async (
+  resultIds: string[],
+  currentUser?: any,
+  note?: string,
+): Promise<{ released: number; error?: string }> => {
+  if (USE_MOCK_DATA || resultIds.length === 0) return { released: 0 };
   const { data, error } = await supabase
     .from('test_results')
     .update({ status: 'released', updated_at: new Date().toISOString() })
@@ -595,8 +603,9 @@ export const releaseTestResults = async (resultIds: string[], currentUser?: any,
     .select('id, test_name, patient_name, test_request_id');
   if (error) {
     console.error('Error releasing results:', error.message);
-    return;
+    return { released: 0, error: error.message };
   }
+  if (!data || data.length === 0) return { released: 0 };
   const requestIds = [...new Set((data || []).map(r => r.test_request_id).filter(Boolean))];
   await Promise.all(requestIds.map(id => syncTestRequestStatus(id)));
   const first = data?.[0];
@@ -607,8 +616,9 @@ export const releaseTestResults = async (resultIds: string[], currentUser?: any,
     action: 'edit',
     resource: `Report - ${first?.patient_name ?? ''}`,
     resource_type: 'Test Result',
-    description: `Released ${data?.length ?? 0} result(s) for ${first?.patient_name ?? 'patient'} by printing the report${note ? `. ${note}` : ''}`,
+    description: `Saved the report and released ${data.length} result(s) for ${first?.patient_name ?? 'patient'}${note ? `. ${note}` : ''}`,
   });
+  return { released: data.length };
 };
 
 const BILLING_PARENT_TESTS: Record<string, string[]> = {

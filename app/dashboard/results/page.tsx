@@ -43,7 +43,7 @@ const NEXT_STEP: Record<string, string> = {
   pending: "Encode the result. Saving sends it to a Senior MedTech for verification.",
   encoding: "Returned by Quality Checking. Correct the result and save it to resubmit.",
   for_verification: "Waiting for a Senior MedTech to verify it in Quality Checking.",
-  approved: "Verified. It will be released when the report is printed (after payment).",
+  approved: "Verified. It is released when a Senior MedTech saves the report in Report Generation (after payment).",
   released: "Released. The requesting doctor can now see this result.",
 };
 
