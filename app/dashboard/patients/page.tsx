@@ -37,6 +37,7 @@ import { REQUEST_SECTIONS as TR_LAB_SECTIONS, REQUEST_TESTS as TR_TESTS_BY_SECTI
 import { priceRequestedTests } from "@/lib/prices";
 import { findAlreadyRequested } from "@/lib/database";
 import AddressFields from "@/components/AddressFields";
+import { ageFromBirthdate, formatAge, toPHDate as todayPH } from "@/lib/dates";
 import { DoctorNotesList } from "@/components/DoctorNotes";
 import { DoctorNote, fetchDoctorNotes } from "@/lib/doctorNotes";
 import { SERVICE_AREA } from "@/config/constants";
@@ -232,9 +233,9 @@ export default function PatientsPage() {
       newErrors.last_name = "Last name is required";
     if (!formData.first_name.trim())
       newErrors.first_name = "First name is required";
-    if (!formData.age || parseInt(formData.age) < 1)
-      newErrors.age = "Valid age is required";
     if (!formData.birthdate) newErrors.birthdate = "Birthdate is required";
+    else if (!ageFromBirthdate(formData.birthdate)) newErrors.birthdate = "Birthdate can't be in the future";
+    else if ((ageFromBirthdate(formData.birthdate)?.years ?? 0) > 130) newErrors.birthdate = "Check the birthdate (age over 130)";
     // Philippine mobile number validation
     let contact = formData.contact_no.replace(/\s|-/g, "").trim();
     // Acceptable formats: 09XXXXXXXXX, +639XXXXXXXXX, 639XXXXXXXXX
@@ -324,7 +325,7 @@ export default function PatientsPage() {
           last_name: formData.last_name,
           first_name: formData.first_name,
           middle_name: formData.middle_name || null,
-          age: parseInt(formData.age),
+          age: ageFromBirthdate(formData.birthdate)?.years ?? 0,
           birthdate: formData.birthdate,
           sex: formData.sex,
           civil_status: formData.civil_status || "Single",
@@ -531,7 +532,7 @@ export default function PatientsPage() {
       last_name: patient.last_name,
       first_name: patient.first_name,
       middle_name: patient.middle_name || "",
-      age: String(patient.age),
+      age: formatAge(patient.birthdate) || String(patient.age ?? ""),
       birthdate: patient.birthdate,
       sex: patient.sex,
       civil_status: patient.civil_status || "Single",
@@ -554,8 +555,9 @@ export default function PatientsPage() {
     const newErrors: Record<string, string> = {};
     if (!data.last_name.trim()) newErrors.last_name = "Last name is required";
     if (!data.first_name.trim()) newErrors.first_name = "First name is required";
-    if (!data.age || parseInt(data.age) < 1) newErrors.age = "Valid age is required";
     if (!data.birthdate) newErrors.birthdate = "Birthdate is required";
+    else if (!ageFromBirthdate(data.birthdate)) newErrors.birthdate = "Birthdate can't be in the future";
+    else if ((ageFromBirthdate(data.birthdate)?.years ?? 0) > 130) newErrors.birthdate = "Check the birthdate (age over 130)";
     let contact = data.contact_no.replace(/\s|-/g, "").trim();
     let valid = /^09\d{9}$/.test(contact) || /^\+639\d{9}$/.test(contact) || /^639\d{9}$/.test(contact);
     if (!contact) newErrors.contact_no = "Contact number is required";
@@ -587,7 +589,7 @@ export default function PatientsPage() {
         last_name: editFormData.last_name,
         first_name: editFormData.first_name,
         middle_name: editFormData.middle_name || null,
-        age: parseInt(editFormData.age),
+        age: ageFromBirthdate(editFormData.birthdate)?.years ?? 0,
         birthdate: editFormData.birthdate,
         sex: editFormData.sex,
         civil_status: editFormData.civil_status || "Single",
@@ -607,7 +609,7 @@ export default function PatientsPage() {
       // Update selectedPatient if the details modal is also open
       setSelectedPatient(prev =>
         prev?.id === patientToEdit.id
-          ? { ...prev, ...editFormData, age: parseInt(editFormData.age), contact_no: normalized }
+          ? { ...prev, ...editFormData, age: ageFromBirthdate(editFormData.birthdate)?.years ?? 0, contact_no: normalized }
           : prev
       );
     } catch (err: any) {
@@ -773,34 +775,14 @@ export default function PatientsPage() {
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
                 <label className="block text-sm font-semibold text-gray-700 mb-2">
-                  Age <span className="text-red-500">*</span>
-                </label>
-                <input
-                  type="number"
-                  value={formData.age}
-                  onChange={(e) =>
-                    setFormData({ ...formData, age: e.target.value })
-                  }
-                  className={`w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-[#3B6255] focus:border-transparent outline-none transition text-gray-800 placeholder-gray-500 bg-white ${
-                    errors.age ? "border-red-500 bg-red-50" : "border-gray-300"
-                  }`}
-                  placeholder="Enter age"
-                  min="1"
-                />
-                {errors.age && (
-                  <p className="text-red-500 text-sm mt-1">{errors.age}</p>
-                )}
-              </div>
-
-              <div>
-                <label className="block text-sm font-semibold text-gray-700 mb-2">
                   Birthdate (dd/mm/yyyy) <span className="text-red-500">*</span>
                 </label>
                 <input
                   type="date"
                   value={formData.birthdate}
+                  max={todayPH()}
                   onChange={(e) =>
-                    setFormData({ ...formData, birthdate: e.target.value })
+                    setFormData({ ...formData, birthdate: e.target.value, age: formatAge(e.target.value) })
                   }
                   className={`w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-[#3B6255] focus:border-transparent outline-none transition text-gray-800 bg-white ${
                     errors.birthdate
@@ -813,6 +795,17 @@ export default function PatientsPage() {
                     {errors.birthdate}
                   </p>
                 )}
+              </div>
+
+              <div>
+                <label className="block text-sm font-semibold text-gray-700 mb-2">Age</label>
+                <div
+                  className="w-full px-4 py-2 border border-gray-200 rounded-lg bg-gray-100 text-gray-700 min-h-[42px] flex items-center justify-between cursor-default"
+                  title="Calculated from the birthdate"
+                >
+                  <span>{formatAge(formData.birthdate) || <span className="text-gray-400">Enter the birthdate</span>}</span>
+                  <span className="text-xs text-gray-400">auto</span>
+                </div>
               </div>
             </div>
 
@@ -1676,25 +1669,25 @@ export default function PatientsPage() {
                 {/* Age and Birthdate */}
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-sm font-semibold text-gray-700 mb-2">Age <span className="text-red-500">*</span></label>
-                    <input
-                      type="number"
-                      value={editFormData.age}
-                      onChange={(e) => setEditFormData({ ...editFormData, age: e.target.value })}
-                      className={`w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-amber-500 focus:border-transparent outline-none transition text-gray-800 bg-white ${editErrors.age ? "border-red-500 bg-red-50" : "border-gray-300"}`}
-                      min="1"
-                    />
-                    {editErrors.age && <p className="text-red-500 text-sm mt-1">{editErrors.age}</p>}
-                  </div>
-                  <div>
                     <label className="block text-sm font-semibold text-gray-700 mb-2">Birthdate <span className="text-red-500">*</span></label>
                     <input
                       type="date"
                       value={editFormData.birthdate}
-                      onChange={(e) => setEditFormData({ ...editFormData, birthdate: e.target.value })}
+                      max={todayPH()}
+                      onChange={(e) => setEditFormData({ ...editFormData, birthdate: e.target.value, age: formatAge(e.target.value) })}
                       className={`w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-amber-500 focus:border-transparent outline-none transition text-gray-800 bg-white ${editErrors.birthdate ? "border-red-500 bg-red-50" : "border-gray-300"}`}
                     />
                     {editErrors.birthdate && <p className="text-red-500 text-sm mt-1">{editErrors.birthdate}</p>}
+                  </div>
+                  <div>
+                    <label className="block text-sm font-semibold text-gray-700 mb-2">Age</label>
+                    <div
+                  className="w-full px-4 py-2 border border-gray-200 rounded-lg bg-gray-100 text-gray-700 min-h-[42px] flex items-center justify-between cursor-default"
+                  title="Calculated from the birthdate"
+                >
+                  <span>{formatAge(editFormData.birthdate) || <span className="text-gray-400">Enter the birthdate</span>}</span>
+                  <span className="text-xs text-gray-400">auto</span>
+                </div>
                   </div>
                 </div>
 
