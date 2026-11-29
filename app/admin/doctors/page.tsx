@@ -7,7 +7,7 @@ import {
   Doctor, DoctorInput, fetchDoctors, addDoctor, updateDoctor, deleteDoctor, createDoctorAccount, areaLabel,
 } from '@/lib/doctors';
 import { DOCTOR_SPECIALIZATIONS, SERVICE_AREA } from '@/config/constants';
-import BarangaySelect, { FixedField } from '@/components/BarangaySelect';
+import AddressFields from '@/components/AddressFields';
 
 const OTHER_SPEC = '__other__';
 const isPredefinedSpec = (v?: string | null) => DOCTOR_SPECIALIZATIONS.some(s => s.name === v);
@@ -71,6 +71,8 @@ export default function DoctorsPage() {
   const validate = () => {
     const e: Record<string, string> = {};
     if (!form.full_name.trim()) e.full_name = 'Full name is required';
+    if (!form.area_province?.trim()) e.area_province = 'Province is required';
+    if (!form.area_municipality?.trim()) e.area_municipality = 'Municipality/City is required';
     if (!form.area_barangay?.trim()) e.area_barangay = 'Barangay is required';
     if (form.email && !/^\S+@\S+\.\S+$/.test(form.email)) e.email = 'Enter a valid email';
     if (!editingId && tempPassword) {
@@ -100,8 +102,8 @@ export default function DoctorsPage() {
       ...form,
       full_name: form.full_name.trim(),
       area_barangay: form.area_barangay?.trim() || null,
-      area_municipality: SERVICE_AREA.city,
-      area_province: SERVICE_AREA.province,
+      area_municipality: form.area_municipality.trim(),
+      area_province: form.area_province.trim(),
     };
     try {
       if (editingId) {
@@ -140,8 +142,8 @@ export default function DoctorsPage() {
       email: d.email || '',
       clinic_name: d.clinic_name || '',
       area_barangay: d.area_barangay || '',
-      area_municipality: SERVICE_AREA.city,
-      area_province: SERVICE_AREA.province,
+      area_municipality: d.area_municipality || SERVICE_AREA.city,
+      area_province: d.area_province || SERVICE_AREA.province,
       status: d.status,
     });
     setSpecOther(!!d.specialization && !isPredefinedSpec(d.specialization));
@@ -271,21 +273,17 @@ export default function DoctorsPage() {
                   ) : null;
                 })()}
               </div>
-              <div>
-                <label className="block text-sm font-semibold text-gray-700 mb-2">
-                  Area — Barangay <span className="text-red-500">*</span>
-                </label>
-                <BarangaySelect
-                  value={form.area_barangay || ''}
-                  onChange={v => setForm({ ...form, area_barangay: v })}
-                  className={inputCls(errors.area_barangay)}
-                />
-                {errors.area_barangay && <p className="text-red-500 text-sm mt-1">{errors.area_barangay}</p>}
+              <div className="md:col-span-2">
+                <p className="text-sm font-semibold text-gray-700">Clinic / Practice Area</p>
+                <p className="text-xs text-gray-500">Where the doctor practices. Used to suggest nearby doctors for each patient; any doctor can still be picked.</p>
               </div>
-              <div className="grid grid-cols-2 gap-4">
-                <FixedField label="City" value={SERVICE_AREA.city} />
-                <FixedField label="Province" value={SERVICE_AREA.province} />
-              </div>
+              <AddressFields
+                value={{ province: form.area_province, municipality: form.area_municipality, barangay: form.area_barangay || '' }}
+                onChange={a => setForm({ ...form, area_province: a.province, area_municipality: a.municipality, area_barangay: a.barangay })}
+                errors={{ province: errors.area_province, municipality: errors.area_municipality, barangay: errors.area_barangay }}
+                labels={{ province: 'Area — Province', municipality: 'Area — Municipality/City', barangay: 'Area — Barangay' }}
+                className="w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-[#3B6255] outline-none text-gray-800 bg-white"
+              />
               {field('clinic_name', 'Clinic / Hospital', { placeholder: 'e.g. Makati Medical Center' })}
               {field('contact_no', 'Contact No.', { placeholder: 'e.g. 0917 123 4567' })}
               {(() => {

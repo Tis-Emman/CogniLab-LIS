@@ -656,7 +656,7 @@ export default function TestRequestPage() {
 
             {/* Requesting Physician */}
             <PhysicianPicker
-              barangay={selectedPatient?.address_barangay}
+              area={selectedPatient ? { barangay: selectedPatient.address_barangay, municipality: selectedPatient.municipality, province: selectedPatient.province } : null}
               value={{ doctorId: physicianDoctorId, name: physician }}
               onChange={(v) => { setPhysicianDoctorId(v.doctorId); setPhysician(v.name); }}
               className={inputCls}

@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { Loader, Stethoscope, Users, ClipboardList, MapPin, History, ArrowRight, Wallet } from 'lucide-react';
 import { supabase } from '@/lib/supabaseClient';
 import { fetchUsers, fetchAuditLogs, fetchBilling } from '@/lib/database';
+import { normPlace } from '@/lib/address';
 import { toPHDate } from '@/lib/dates';
 import { fetchDoctors, areaLabel, Doctor } from '@/lib/doctors';
 import { roleLabel } from '@/lib/roles';
@@ -26,11 +27,19 @@ export default function AdminOverviewPage() {
   const [requests, setRequests] = useState<RequestRow[]>([]);
   const [logs, setLogs] = useState<any[]>([]);
   const [bills, setBills] = useState<any[]>([]);
+  const [patients, setPatients] = useState<any[]>([]);
 
   useEffect(() => {
     (async () => {
-      const [docs, usr, lg, bl] = await Promise.all([fetchDoctors(), fetchUsers(), fetchAuditLogs(), fetchBilling()]);
+      const [docs, usr, lg, bl, pts] = await Promise.all([
+        fetchDoctors(), fetchUsers(), fetchAuditLogs(), fetchBilling(),
+        // Only the address columns: the overview needs counts per town, not patient records
+        USE_MOCK_DATA
+          ? Promise.resolve([])
+          : supabase.from('patients').select('municipality, province').then(({ data }) => data || []),
+      ]);
       setBills(bl || []);
+      setPatients(pts || []);
       let reqs: RequestRow[] = [];
       if (!USE_MOCK_DATA) {
         const { data } = await supabase
@@ -77,6 +86,20 @@ export default function AdminOverviewPage() {
   }, [requests, doctors]);
 
   const unlinkedRequests = requests.filter(r => !r.doctor_id).length;
+
+  // Where patients come from (town + province), e.g. "Baliwag City, Bulacan"
+  const patientsByTown = useMemo(() => {
+    const m = new Map<string, { label: string; count: number }>();
+    for (const p of patients) {
+      const town = (p.municipality || '').trim();
+      const prov = (p.province || '').trim();
+      const key = town ? `${normPlace(town)}|${normPlace(prov)}` : '';
+      const label = town ? [town, prov].filter(Boolean).join(', ') : 'No address';
+      const cur = m.get(key);
+      m.set(key, { label: cur?.label ?? label, count: (cur?.count ?? 0) + 1 });
+    }
+    return [...m.values()].sort((a, b) => b.count - a.count);
+  }, [patients]);
 
   // Revenue collected this month (PH time), counted on the day it was paid — same rule as Admin → Revenue
   const month = toPHDate().slice(0, 7);
@@ -219,6 +242,37 @@ export default function AdminOverviewPage() {
               </li>
             ))}
           </ul>
+        </div>
+
+        {/* Where patients come from */}
+        <div className="bg-white rounded-lg shadow p-6 lg:col-span-2">
+          <h2 className="text-lg font-bold text-gray-800 mb-1">Patients per Municipality/City</h2>
+          <p className="text-xs text-gray-500 mb-4">From each patient&apos;s address. Shows where the lab&apos;s patients actually come from.</p>
+          {patientsByTown.length === 0 ? (
+            <p className="text-gray-500 text-sm">No patients yet.</p>
+          ) : (
+            <ul className="space-y-3">
+              {patientsByTown.slice(0, 10).map(({ label, count }) => {
+                const pct = patients.length ? Math.round((count / patients.length) * 100) : 0;
+                return (
+                  <li key={label}>
+                    <div className="flex justify-between text-sm mb-1">
+                      <span className="flex items-center gap-2 text-gray-700"><MapPin className="w-4 h-4 text-[#5A7669]" />{label}</span>
+                      <span className="font-semibold text-gray-800">{count} <span className="text-gray-400 font-normal">({pct}%)</span></span>
+                    </div>
+                    <div className="h-2 bg-gray-100 rounded">
+                      <div className="h-2 bg-[#3B6255] rounded" style={{ width: `${pct}%` }} />
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          {patientsByTown.length > 10 && (
+            <p className="text-xs text-gray-500 mt-3">
+              + {patientsByTown.length - 10} more place(s) with {patientsByTown.slice(10).reduce((s, x) => s + x.count, 0)} patient(s).
+            </p>
+          )}
         </div>
       </div>
 

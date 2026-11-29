@@ -1,6 +1,7 @@
 import { supabase } from './supabaseClient';
 import { logActivity } from './database';
 import { ilikeLiteral } from './roles';
+import { samePlace } from './address';
 
 const USE_MOCK_DATA = process.env.NEXT_PUBLIC_USE_MOCK_DATA === 'true';
 
@@ -28,17 +29,42 @@ let MOCK_DOCTORS: Doctor[] = [
   { id: 'doc-2', full_name: 'Dr. Carlo Santos', specialization: 'Pediatrics', area_barangay: 'Sabang', area_municipality: 'Baliwag City', area_province: 'Bulacan', status: 'active' },
 ];
 
-const norm = (s?: string | null) => (s || '').trim().toLowerCase();
 
-/** Display label for a doctor's area, e.g. "Brgy. Sabang, Baliwag City". */
-export const areaLabel = (d: Pick<Doctor, 'area_barangay' | 'area_municipality' | 'area_province'>) =>
-  d.area_barangay
-    ? `Brgy. ${d.area_barangay}, ${d.area_municipality}`
+/**
+ * Display label for a doctor's area, e.g. "Brgy. Sabang, Baliwag City".
+ * The province is added when it isn't Bulacan, so towns with the same name don't mix.
+ */
+export const areaLabel = (d: Pick<Doctor, 'area_barangay' | 'area_municipality' | 'area_province'>) => {
+  const town = [d.area_municipality, d.area_province && !samePlace(d.area_province, 'Bulacan') ? d.area_province : '']
+    .filter(Boolean).join(', ');
+  return d.area_barangay
+    ? `Brgy. ${d.area_barangay}, ${town}`
     : `${[d.area_municipality, d.area_province].filter(Boolean).join(', ')} (no barangay set)`;
+};
 
-/** True when the doctor is assigned to the patient's barangay. */
-export const doctorServesArea = (d: Doctor, barangay?: string | null): boolean =>
-  !!d.area_barangay && !!barangay && norm(d.area_barangay) === norm(barangay);
+/** Where a patient lives, for suggesting nearby doctors. */
+export interface PatientArea {
+  barangay?: string | null;
+  municipality?: string | null;
+  province?: string | null;
+}
+
+/** How close a doctor's area is to the patient: same barangay > same town > same province. */
+export type AreaMatch = 'barangay' | 'municipality' | 'province' | 'none';
+
+/**
+ * Compares the full address (barangay + town + province), because many towns have
+ * barangays with the same name (Poblacion, San Jose, ...). A missing province on
+ * either side is treated as unknown rather than different (older records).
+ */
+export const doctorAreaMatch = (d: Doctor, area: PatientArea): AreaMatch => {
+  if (area.province && d.area_province && !samePlace(area.province, d.area_province)) return 'none';
+  if (!area.municipality || !samePlace(area.municipality, d.area_municipality)) {
+    return area.province && d.area_province ? 'province' : 'none';
+  }
+  if (area.barangay && d.area_barangay && samePlace(area.barangay, d.area_barangay)) return 'barangay';
+  return 'municipality';
+};
 
 export const fetchDoctors = async (opts: { activeOnly?: boolean } = {}): Promise<Doctor[]> => {
   if (USE_MOCK_DATA) {

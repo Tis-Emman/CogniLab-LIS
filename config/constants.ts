@@ -35,8 +35,9 @@ export const DOCTOR_SPECIALIZATIONS: { name: string; sections: string[] }[] = [
 ];
 
 /**
- * Service area. CogniLab only serves Baliwag City, Bulacan, so city and
- * province are fixed and only the barangay is chosen.
+ * Where the laboratory is: Baliwag City, Bulacan. New patients and doctors start
+ * with this town and province; any Philippine address can be chosen (PSA PSGC
+ * list in public/psgc, see lib/address.ts).
  * "Baliwag" is the official spelling since the city conversion (RA 11929, 2022);
  * older sources spell it "Baliuag".
  */
@@ -44,34 +45,3 @@ export const SERVICE_AREA = {
   city: 'Baliwag City',
   province: 'Bulacan',
 } as const;
-
-/** The 27 barangays of Baliwag City, Bulacan (source: PhilAtlas / City of Baliwag). */
-export const BALIWAG_BARANGAYS = [
-  'Bagong Nayon',
-  'Barangca',
-  'Calantipay',
-  'Catulinan',
-  'Concepcion',
-  'Hinukay',
-  'Makinabang',
-  'Matangtubig',
-  'Pagala',
-  'Paitan',
-  'Piel',
-  'Pinagbarilan',
-  'Poblacion',
-  'Sabang',
-  'San Jose',
-  'San Roque',
-  'Santa Barbara',
-  'Santo Cristo',
-  'Santo Niño',
-  'Subic',
-  'Sulivan',
-  'Tangos',
-  'Tarcan',
-  'Tiaong',
-  'Tibag',
-  'Tilapayong',
-  'Virgen delas Flores',
-] as const;
