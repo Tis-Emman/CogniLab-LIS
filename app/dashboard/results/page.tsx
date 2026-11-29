@@ -1781,7 +1781,7 @@ export default function TestResultsPage() {
                   setSelectedTest("");
                   setResultValue("");
                 }}
-                className={`w-full px-4 py-3 border-2 rounded-lg focus:ring-2 focus:ring-[#3B6255] focus:border-[#3B6255] outline-none transition text-gray-800 bg-white font-medium ${errors.section ? "border-red-500" : "border-gray-300 hover:border-[#8BA49A]"}`}
+                className={`w-full px-4 py-3 border-2 rounded-lg focus:ring-2 focus:ring-[#3B6255] focus:border-[#3B6255] outline-none transition text-gray-800 bg-white font-medium disabled:bg-gray-100 disabled:text-gray-500 disabled:border-gray-200 disabled:cursor-not-allowed ${errors.section ? "border-red-500" : "border-gray-300 hover:border-[#8BA49A]"}`}
               >
                 <option value="">-- Select Laboratory Section --</option>
                 {(requestSections ?? LAB_SECTIONS).map((section) => (
@@ -1815,7 +1815,7 @@ export default function TestResultsPage() {
                     setSelectedTest(e.target.value);
                     setResultValue("");
                   }}
-                  className={`w-full px-4 py-3 border-2 rounded-lg focus:ring-2 focus:ring-[#3B6255] focus:border-[#3B6255] outline-none transition text-gray-800 bg-white font-medium ${errors.test ? "border-red-500" : "border-gray-300 hover:border-[#8BA49A]"}`}
+                  className={`w-full px-4 py-3 border-2 rounded-lg focus:ring-2 focus:ring-[#3B6255] focus:border-[#3B6255] outline-none transition text-gray-800 bg-white font-medium disabled:bg-gray-100 disabled:text-gray-500 disabled:border-gray-200 disabled:cursor-not-allowed ${errors.test ? "border-red-500" : "border-gray-300 hover:border-[#8BA49A]"}`}
                 >
                   <option value="">-- Select Test --</option>
                   {requestTests && requestTests.map((name) => (
@@ -1853,6 +1853,12 @@ export default function TestResultsPage() {
                 </select>
                 {errors.test && (
                   <p className="text-red-500 text-sm mt-1">{errors.test}</p>
+                )}
+                {editingId && (
+                  <p className="text-xs text-gray-500 mt-1 flex items-center gap-1">
+                    <Lock className="w-3.5 h-3.5 flex-shrink-0" />
+                    The test can&apos;t be changed on an encoded result. Only the values can be corrected.
+                  </p>
                 )}
               </div>
             )}

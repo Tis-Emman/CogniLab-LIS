@@ -22,6 +22,7 @@ import {
   AlertCircle,
   Check,
   XCircle,
+  Lock,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabaseClient";
@@ -461,6 +462,9 @@ function TestResultForm({
 
   const inputCls = (err?: string) =>
     `w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-[#3B6255] focus:border-transparent outline-none transition text-gray-800 placeholder-gray-400 bg-white text-sm ${err ? "border-red-400" : "border-gray-300"}`;
+  // The section and test come from the collected specimen and can't be switched
+  const lockedFromSpecimen = !!(specimen.section && specimen.test_name);
+
   const selectCls = (err?: string) =>
     `w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-[#3B6255] focus:border-transparent outline-none transition text-gray-800 bg-white text-sm ${err ? "border-red-400" : "border-gray-300"}`;
 
@@ -707,11 +711,21 @@ function TestResultForm({
             <label className="block text-sm font-semibold text-gray-700 mb-1.5">
               Laboratory Section <span className="text-red-500">*</span>
             </label>
+            {lockedFromSpecimen ? (
+              <div
+                className="w-full px-3 py-2 border border-gray-200 rounded-lg bg-gray-100 text-gray-600 text-sm flex items-center justify-between gap-2 cursor-not-allowed select-none"
+                title="Set by the collected specimen. It can't be changed here."
+              >
+                <span className="font-medium">{selectedSection}</span>
+                <Lock className="w-4 h-4 text-gray-400 flex-shrink-0" />
+              </div>
+            ) : (
             <select value={selectedSection} onChange={(e) => { setSelectedSection(e.target.value); setSelectedTest(""); setResultValue(""); }}
               className={selectCls(errors.section)}>
               <option value="">-- Select Laboratory Section --</option>
               {LAB_SECTIONS.map((s) => <option key={s} value={s}>{s}</option>)}
             </select>
+            )}
             {errors.section && <p className="text-red-500 text-xs mt-1">{errors.section}</p>}
           </div>
 
@@ -721,6 +735,18 @@ function TestResultForm({
               <label className="block text-sm font-semibold text-gray-700 mb-1.5">
                 Test Name <span className="text-red-500">*</span>
               </label>
+              {lockedFromSpecimen ? (
+              <>
+              <div
+                className="w-full px-3 py-2 border border-gray-200 rounded-lg bg-gray-100 text-gray-600 text-sm flex items-center justify-between gap-2 cursor-not-allowed select-none"
+                title="Set by the collected specimen. It can't be changed here."
+              >
+                <span className="font-medium">{selectedTest}</span>
+                <Lock className="w-4 h-4 text-gray-400 flex-shrink-0" />
+              </div>
+              <p className="text-xs text-gray-500 mt-1">This is the test the specimen was collected for. A different test must be requested and collected first.</p>
+              </>
+              ) : (
               <select value={selectedTest} onChange={(e) => { setSelectedTest(e.target.value); setResultValue(""); }}
                 className={selectCls(errors.test)}>
                 <option value="">-- Select Test --</option>
@@ -737,6 +763,7 @@ function TestResultForm({
                   currentTests.map((t) => <option key={t.name} value={t.name}>{t.name}</option>)
                 )}
               </select>
+              )}
               {errors.test && <p className="text-red-500 text-xs mt-1">{errors.test}</p>}
             </div>
           )}
