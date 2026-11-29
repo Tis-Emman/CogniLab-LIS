@@ -160,7 +160,7 @@ export default function AuditLogPage() {
               type="text"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder="Search by username, resource, or encryption key..."
+              placeholder="Search by username, resource, or Audit ID..."
               className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-[#3B6255] text-gray-800 bg-white"
             />
           </div>
@@ -198,7 +198,7 @@ export default function AuditLogPage() {
                 <th className="text-left py-4 px-8 font-semibold text-gray-700">User</th>
                 <th className="text-left py-4 px-8 font-semibold text-gray-700">Action</th>
                 <th className="text-left py-4 px-8 font-semibold text-gray-700">Resource</th>
-                <th className="text-left py-4 px-8 font-semibold text-gray-700">Encryption Key</th>
+                <th className="text-left py-4 px-8 font-semibold text-gray-700">Audit ID</th>
                 <th className="text-left py-4 px-8 font-semibold text-gray-700">IP Address</th>
                 <th className="text-left py-4 px-8 font-semibold text-gray-700">Description</th>
               </tr>
@@ -250,9 +250,9 @@ export default function AuditLogPage() {
         <h3 className="text-lg font-bold mb-4">Encryption & Security Information</h3>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6 text-sm">
           <div>
-            <h4 className="font-semibold mb-2">Encryption Keys</h4>
+            <h4 className="font-semibold mb-2">Audit IDs</h4>
             <p className="text-[#CBDED3]">
-              Each user has a unique encryption key (ENC_KEY_###) that logs all their activities. This ensures secure audit trail tracking and compliance.
+              Each user has a unique, permanent Audit ID (ENC_KEY_###) stamped on every action they take, so the audit trail can always be traced back to one person. It identifies the user; it is not used to encrypt data.
             </p>
           </div>
           <div>

@@ -58,6 +58,7 @@ export async function POST(req: Request) {
       email,
       role,
       department,
+      // Placeholder only: the database assigns the next Audit ID (ENC_KEY_###, migration 017)
       encryption_key: `ENC_KEY_${Math.random().toString(36).slice(2, 11).toUpperCase()}`,
     }])
     .select()
@@ -101,4 +102,46 @@ export async function DELETE(req: Request) {
   if (login) await admin.auth.admin.deleteUser(login.id);
 
   return NextResponse.json({ ok: true });
+}
+
+/**
+ * PATCH /api/admin/users — reset a MedTech's / Senior MedTech's / another admin's
+ * password to a temporary one. Body: { userId, password }
+ * Their account, history and signature stay as they are; they must choose a new
+ * password on their next sign-in. Doctors are reset under Admin → Doctors, and
+ * admins change their own password themselves.
+ */
+export async function PATCH(req: Request) {
+  const auth = await requireAdmin(req);
+  if (auth instanceof NextResponse) return auth;
+  const { admin, caller } = auth;
+
+  const body = await req.json().catch(() => ({}));
+  const userId = String(body.userId ?? '');
+  const password = String(body.password ?? '');
+  if (!userId) return NextResponse.json({ error: 'userId is required.' }, { status: 400 });
+  if (password.length < 8) return NextResponse.json({ error: 'The temporary password must be at least 8 characters.' }, { status: 400 });
+  if (userId === caller.id) return NextResponse.json({ error: 'Use Change Password to change your own password.' }, { status: 400 });
+
+  const { data: target } = await admin.from('users').select('id, email, role, full_name').eq('id', userId).maybeSingle();
+  if (!target) return NextResponse.json({ error: 'User not found.' }, { status: 404 });
+  if (target.role === 'doctor') return NextResponse.json({ error: 'Doctor logins are reset under Admin → Doctors.' }, { status: 400 });
+  if (!STAFF_ROLES.includes(target.role)) return NextResponse.json({ error: 'This account cannot be reset here.' }, { status: 400 });
+
+  // The login may have a different id than the profile row (older accounts), so match by email
+  const email = String(target.email).toLowerCase();
+  const login = await findAuthUserByEmail(admin, email);
+  if (login) {
+    const upd = await admin.auth.admin.updateUserById(login.id, {
+      password, email_confirm: true, user_metadata: { ...(login.user_metadata ?? {}), must_change_password: true },
+    });
+    if (upd.error) return NextResponse.json({ error: upd.error.message }, { status: 500 });
+  } else {
+    // Profile without a login (older data): create the login now
+    const created = await admin.auth.admin.createUser({
+      email, password, email_confirm: true, user_metadata: { must_change_password: true },
+    });
+    if (created.error) return NextResponse.json({ error: created.error.message }, { status: 500 });
+  }
+  return NextResponse.json({ ok: true, email, full_name: target.full_name });
 }

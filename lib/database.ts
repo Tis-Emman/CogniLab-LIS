@@ -386,15 +386,16 @@ export const updatePatient = async (id: string, patient: any, currentUser?: any)
   return data?.[0] || null;
 };
 
-export const deletePatient = async (id: string) => {
+export const deletePatient = async (id: string, currentUser?: any) => {
   if (USE_MOCK_DATA) {
     const index = MOCK_PATIENTS.findIndex(p => p.id === id);
     if (index !== -1) {
       const deletedPatient = MOCK_PATIENTS[index];
       MOCK_PATIENTS.splice(index, 1);
       await logActivity({
-        user_name: 'Current User',
-        encryption_key: 'ENC_KEY_TEMP',
+        user_id: currentUser?.id,
+        user_name: currentUser?.full_name || 'Unknown User',
+        encryption_key: currentUser?.encryption_key || '',
         action: 'delete',
         resource: `${deletedPatient.patient_id_no} - ${deletedPatient.first_name} ${deletedPatient.last_name}`,
         resource_type: 'Patient',
@@ -442,8 +443,9 @@ export const deletePatient = async (id: string) => {
   
   if (patientData) {
     await logActivity({
-      user_name: 'Current User',
-      encryption_key: 'ENC_KEY_TEMP',
+      user_id: currentUser?.id,
+      user_name: currentUser?.full_name || 'Unknown User',
+      encryption_key: currentUser?.encryption_key || '',
       action: 'delete',
       resource: `${patientData.patient_id_no} - ${patientData.first_name} ${patientData.last_name}`,
       resource_type: 'Patient',

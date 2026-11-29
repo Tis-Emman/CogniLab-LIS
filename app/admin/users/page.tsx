@@ -1,10 +1,10 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { Plus, Edit2, Trash2, Lock, Shield, Loader, PenLine, AlertTriangle, CheckCircle2, Save } from 'lucide-react';
-import { fetchUsers, updateUser } from '@/lib/database';
+import { Plus, Edit2, Trash2, Lock, Shield, Loader, PenLine, AlertTriangle, CheckCircle2, Save, KeyRound, Eye, EyeOff, X } from 'lucide-react';
+import { fetchUsers, updateUser, logActivity } from '@/lib/database';
 import { roleLabel } from '@/lib/roles';
-import { createStaffAccount, deleteStaffAccount } from '@/lib/adminApi';
+import { createStaffAccount, deleteStaffAccount, resetStaffPassword } from '@/lib/adminApi';
 import { useAuth } from '@/lib/authContext';
 import { ADMIN_DEPARTMENT, LAB_DEPARTMENTS, isValidDepartment } from '@/config/constants';
 import SignatureUpload from '@/components/SignatureUpload';
@@ -80,6 +80,13 @@ export default function UserManagementPage() {
   );
   const [pathSaving, setPathSaving] = useState(false);
   const [pathMessage, setPathMessage] = useState<{ ok: boolean; text: string } | null>(null);
+
+  // Reset password (temporary password; changed on next sign-in)
+  const [resetFor, setResetFor] = useState<User | null>(null);
+  const [resetPassword, setResetPassword] = useState('');
+  const [showResetPassword, setShowResetPassword] = useState(false);
+  const [resetBusy, setResetBusy] = useState(false);
+  const [resetError, setResetError] = useState<string | null>(null);
 
   useEffect(() => {
     loadUsers();
@@ -225,6 +232,39 @@ export default function UserManagementPage() {
       setPageError(err.message);
     }
     await loadUsers();
+  };
+
+  const openReset = (u: User) => {
+    setResetFor(u);
+    setResetPassword('');
+    setShowResetPassword(false);
+    setResetError(null);
+  };
+
+  const submitReset = async () => {
+    if (!resetFor) return;
+    if (resetPassword.length < 8) { setResetError('The temporary password must be at least 8 characters.'); return; }
+    setResetBusy(true);
+    setResetError(null);
+    try {
+      await resetStaffPassword(resetFor.id, resetPassword);
+      await logActivity({
+        user_id: me?.id,
+        user_name: me?.full_name || 'Unknown User',
+        encryption_key: me?.encryption_key || '',
+        action: 'edit',
+        resource: `User - ${resetFor.full_name}`,
+        resource_type: 'User Account',
+        description: `Reset the password of ${resetFor.full_name} (${roleLabel(resetFor.role)}) to a temporary one`,
+      });
+      setNotice(`${resetFor.full_name}'s password was reset. Give them the temporary password privately; they'll be asked to choose a new one when they sign in.`);
+      setResetFor(null);
+      setResetPassword('');
+    } catch (err: any) {
+      setResetError(err?.message || 'The password could not be reset.');
+    } finally {
+      setResetBusy(false);
+    }
   };
 
   const savePathologistForm = async () => {
@@ -511,7 +551,7 @@ export default function UserManagementPage() {
                 <th className="text-left py-4 px-6 font-semibold text-gray-700">Department</th>
                 <th className="text-left py-4 px-6 font-semibold text-gray-700">Signature</th>
                 <th className="text-left py-4 px-6 font-semibold text-gray-700">Last Login</th>
-                <th className="text-left py-4 px-6 font-semibold text-gray-700">Encryption Key</th>
+                <th className="text-left py-4 px-6 font-semibold text-gray-700">Audit ID</th>
                 <th className="text-left py-4 px-6 font-semibold text-gray-700">Actions</th>
               </tr>
             </thead>
@@ -581,6 +621,16 @@ export default function UserManagementPage() {
                         <Edit2 className="w-4 h-4" />
                         Edit
                       </button>
+                      {user.id !== me?.id && user.role !== 'doctor' && (
+                        <button
+                          onClick={() => openReset(user)}
+                          className="text-amber-700 hover:text-amber-900 font-semibold text-sm flex items-center gap-1 whitespace-nowrap"
+                          title="Set a temporary password; they choose a new one at sign-in"
+                        >
+                          <KeyRound className="w-4 h-4" />
+                          Reset Password
+                        </button>
+                      )}
                       {user.id !== me?.id && user.role !== 'doctor' && (
                         <button
                           onClick={() => handleDelete(user.id)}
@@ -661,6 +711,66 @@ export default function UserManagementPage() {
           </div>
         )}
       </div>
+
+      {/* Reset password dialog */}
+      {resetFor && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4" onClick={() => !resetBusy && setResetFor(null)}>
+          <div className="bg-white rounded-xl shadow-2xl w-full max-w-md p-6" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-start justify-between gap-4 mb-4">
+              <div>
+                <h2 className="text-xl font-bold text-gray-800 flex items-center gap-2"><KeyRound className="w-5 h-5 text-amber-700" /> Reset Password</h2>
+                <p className="text-sm text-gray-600 mt-1">{resetFor.full_name} · {resetFor.email}</p>
+              </div>
+              <button onClick={() => setResetFor(null)} disabled={resetBusy} className="p-1 rounded hover:bg-gray-100 text-gray-500" aria-label="Close">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <label className="block text-sm font-semibold text-gray-700 mb-2">Temporary Password <span className="text-red-500">*</span></label>
+            <div className="relative">
+              <input
+                type={showResetPassword ? 'text' : 'password'}
+                autoComplete="new-password"
+                value={resetPassword}
+                onChange={(e) => setResetPassword(e.target.value)}
+                onKeyDown={(e) => { if (e.key === 'Enter') submitReset(); }}
+                placeholder="Min. 8 characters"
+                autoFocus
+                className="w-full px-4 py-2 pr-10 border border-gray-300 rounded-lg focus:ring-2 focus:ring-[#3B6255] text-gray-800 bg-white"
+              />
+              <button
+                type="button"
+                onClick={() => setShowResetPassword((v) => !v)}
+                className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-gray-500 hover:text-gray-700"
+                aria-label={showResetPassword ? 'Hide password' : 'Show password'}
+              >
+                {showResetPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
+            </div>
+            <ul className="text-xs text-gray-500 mt-3 space-y-1 list-disc list-inside">
+              <li>Their old password stops working right away.</li>
+              <li>They must choose a new password the next time they sign in.</li>
+              <li>Their account, history and signature are kept.</li>
+            </ul>
+            {resetError && <p className="text-sm text-red-700 bg-red-50 border border-red-200 rounded px-3 py-2 mt-3">{resetError}</p>}
+            <div className="flex gap-3 mt-5">
+              <button
+                onClick={submitReset}
+                disabled={resetBusy || resetPassword.length < 8}
+                className="flex-1 px-4 py-2 bg-amber-600 text-white rounded-lg font-semibold hover:bg-amber-700 disabled:opacity-50 flex items-center justify-center gap-2"
+              >
+                {resetBusy && <Loader className="w-4 h-4 animate-spin" />} Reset Password
+              </button>
+              <button
+                onClick={() => setResetFor(null)}
+                disabled={resetBusy}
+                className="flex-1 px-4 py-2 border-2 border-gray-300 text-gray-700 rounded-lg font-semibold hover:bg-gray-50 disabled:opacity-50"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

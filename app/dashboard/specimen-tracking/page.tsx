@@ -1141,7 +1141,7 @@ export default function SpecimenTrackingPage() {
         await logActivity({
           user_id: user?.id,
           user_name: user?.full_name || user?.email || "Unknown",
-          encryption_key: user?.id || "",
+          encryption_key: user?.encryption_key || "",
           action: "edit",
           resource: "specimen_tracking",
           resource_type: "specimen_tracking",

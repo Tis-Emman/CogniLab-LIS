@@ -90,6 +90,7 @@ export async function POST(req: Request) {
         full_name: doctor.full_name,
         role: 'doctor',
         department: doctor.specialization || 'Doctor',
+        // Placeholder only: the database assigns the next Audit ID (ENC_KEY_###, migration 017)
         encryption_key: `ENC_KEY_${Math.random().toString(36).slice(2, 11).toUpperCase()}`,
       }])
       .select('id')

@@ -511,7 +511,7 @@ export default function PatientsPage() {
   const handleDelete = async () => {
     if (!patientToDelete) return;
     try {
-      await deletePatient(patientToDelete.id);
+      await deletePatient(patientToDelete.id, user);
     } catch (err: any) {
       setDeleteError(err.message); // keep the dialog open and explain why
       return;

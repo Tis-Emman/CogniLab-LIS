@@ -1,7 +1,7 @@
 import { supabase } from './supabaseClient';
 
 /** Calls an /api/admin/* route with the signed-in admin's session token. */
-const callAdminApi = async (path: string, method: 'POST' | 'DELETE', body: unknown) => {
+const callAdminApi = async (path: string, method: 'POST' | 'PATCH' | 'DELETE', body: unknown) => {
   const { data: { session } } = await supabase.auth.getSession();
   if (!session?.access_token) throw new Error('Your session expired. Please sign in again.');
   const res = await fetch(path, {
@@ -21,3 +21,10 @@ export const createStaffAccount = (input: {
 
 /** Deletes a staff member's profile and login. */
 export const deleteStaffAccount = (userId: string) => callAdminApi('/api/admin/users', 'DELETE', { userId });
+
+/**
+ * Resets a staff member's password to a temporary one (they must change it on
+ * their next sign-in). Their account, history and signature are kept.
+ */
+export const resetStaffPassword = (userId: string, password: string): Promise<{ ok: true; email: string; full_name: string }> =>
+  callAdminApi('/api/admin/users', 'PATCH', { userId, password });
