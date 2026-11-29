@@ -534,6 +534,8 @@ export default function TestResultsPage() {
   const [selectedPatientId, setSelectedPatientId] = useState<string | null>(null);
   const [patientRequests, setPatientRequests] = useState<any[]>([]);
   const [selectedRequestId, setSelectedRequestId] = useState("");
+  // Specimens of the selected request (a result needs its specimen received in the lab)
+  const [requestSpecimens, setRequestSpecimens] = useState<{ id: string; test_name: string; section: string; status: string }[] | null>(null);
   // For requested tests without a dedicated form: range/unit from the kit or analyzer
   const [manualRange, setManualRange] = useState("");
   const [manualUnit, setManualUnit] = useState("");
@@ -743,6 +745,23 @@ export default function TestResultsPage() {
     setSelectedRequestId(data && data.length === 1 ? data[0].id : "");
   };
 
+  useEffect(() => {
+    if (!selectedRequestId) { setRequestSpecimens(null); return; }
+    let active = true;
+    setRequestSpecimens(null);
+    // Linked to this request; older specimens without a request link are matched by patient (same rule as the database)
+    let q = supabase.from("specimen_tracking").select("id, test_name, section, status");
+    q = selectedPatientId
+      ? q.or(`test_request_id.eq.${selectedRequestId},and(test_request_id.is.null,patient_id.eq.${selectedPatientId})`)
+      : q.eq("test_request_id", selectedRequestId);
+    q.then(({ data, error }) => {
+        if (!active) return;
+        if (error) { console.warn("[specimens]", error.message); setRequestSpecimens([]); return; }
+        setRequestSpecimens((data as any[]) || []);
+      });
+    return () => { active = false; };
+  }, [selectedRequestId, selectedPatientId]);
+
   const loadResults = async () => {
     setLoading(true);
     const data = await fetchTestResults();
@@ -868,6 +887,33 @@ export default function TestResultsPage() {
         .filter((t: any) => t.section === selectedSection)
         .map((t: any) => t.test_name)
     : null;
+  // ── Specimen check: encode only after the specimen reached the lab ─────────
+  const SPECIMEN_STATUS_LABEL: Record<string, string> = {
+    pending_accession: "Pending Accession",
+    collection_in_progress: "Collection in Progress",
+    sample_collected: "Sample Collected",
+    sample_received: "Sample Received",
+    test_complete: "Test Complete",
+  };
+  const specimenReady = (st?: string) => st === "sample_received" || st === "test_complete";
+  /** The specimen for a requested test: same name, else any in the same section. */
+  const specimenFor = (section: string, testName: string) => {
+    if (!requestSpecimens) return undefined;
+    const sameSection = requestSpecimens.filter((sp) => (sp.section || "").trim().toUpperCase() === section.trim().toUpperCase());
+    const exact = sameSection.find((sp) => (sp.test_name || "").trim().toLowerCase() === testName.trim().toLowerCase());
+    return exact ?? sameSection.find((sp) => specimenReady(sp.status)) ?? sameSection[0] ?? null;
+  };
+  const selectedSpecimen = !editingId && selectedRequestId && selectedSection && selectedTest
+    ? specimenFor(selectedSection, selectedTest)
+    : undefined;
+  const specimenBlocked = !editingId && !!selectedTest && requestSpecimens !== null && !specimenReady(selectedSpecimen?.status ?? undefined);
+  const specimenLabel = (testName: string) => {
+    if (requestSpecimens === null || !selectedSection) return "";
+    const sp = specimenFor(selectedSection, testName);
+    if (!sp) return " (no specimen yet)";
+    return specimenReady(sp.status) ? "" : ` (specimen: ${SPECIMEN_STATUS_LABEL[sp.status] || sp.status})`;
+  };
+
   // Requested tests that have neither a dedicated form nor a catalog entry
   const SPECIAL_FORMS = [
     "Arterial Blood Gas", "CBC", "Culture and Sensitivity", "Electrolytes", "Glucose & Diabetes Monitoring",
@@ -884,6 +930,13 @@ export default function TestResultsPage() {
     if (!selectedSection) newErrors.section = "Lab section is required";
     if (!selectedTest) newErrors.test = "Test is required";
     if (!editingId && !selectedRequestId) newErrors.request = "Choose the test request this result belongs to";
+    if (!editingId && selectedTest && requestSpecimens === null && selectedRequestId)
+      newErrors.test = "Checking the specimen… try again in a moment.";
+    if (specimenBlocked) {
+      newErrors.test = selectedSpecimen
+        ? `The specimen is still at "${SPECIMEN_STATUS_LABEL[selectedSpecimen.status] || selectedSpecimen.status}". Mark it "Sample Received" in Specimen Tracking first.`
+        : "There is no specimen for this test yet (it appears in Specimen Tracking once the bill is paid).";
+    }
     if (!editingId && selectedTest && isManualTest && !manualRange.trim())
       newErrors.manualRange = "Enter the reference range (from the kit insert or analyzer)";
 
@@ -1313,6 +1366,15 @@ export default function TestResultsPage() {
         editingId
           ? await updateTestResult(editingId, payload, user, { note: correctionNote })
           : await addTestResultLinked(payload, user, true);
+      }
+
+      // The specimen's work is done once its result is encoded
+      if (!editingId && selectedSpecimen && selectedSpecimen.status === "sample_received") {
+        const { error: spErr } = await supabase
+          .from("specimen_tracking")
+          .update({ status: "test_complete", updated_at: new Date().toISOString() })
+          .eq("id", selectedSpecimen.id);
+        if (spErr) console.warn("[specimen] could not mark Test Complete:", spErr.message);
       }
 
       await loadResults();
@@ -1819,7 +1881,7 @@ export default function TestResultsPage() {
                 >
                   <option value="">-- Select Test --</option>
                   {requestTests && requestTests.map((name) => (
-                    <option key={name} value={name}>{name}</option>
+                    <option key={name} value={name}>{name}{specimenLabel(name)}</option>
                   ))}
                   {/* Show grouped CC tests at top with separator */}
                   {!requestTests && selectedSection === "CLINICAL CHEMISTRY" && (
@@ -1853,6 +1915,27 @@ export default function TestResultsPage() {
                 </select>
                 {errors.test && (
                   <p className="text-red-500 text-sm mt-1">{errors.test}</p>
+                )}
+                {!editingId && selectedTest && requestSpecimens !== null && (
+                  specimenBlocked ? (
+                    <div className="mt-2 p-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-sm flex items-start gap-2">
+                      <AlertTriangle className="w-4 h-4 mt-0.5 flex-shrink-0" />
+                      <div>
+                        <p className="font-semibold">
+                          {selectedSpecimen
+                            ? `Specimen not received yet (${SPECIMEN_STATUS_LABEL[selectedSpecimen.status] || selectedSpecimen.status})`
+                            : "No specimen for this test yet"}
+                        </p>
+                        <p className="text-xs mt-0.5">Results can be encoded only after the specimen reaches the lab (Sample Received).</p>
+                        <Link href="/dashboard/specimen-tracking" className="text-xs font-semibold underline mt-1 inline-block">Go to Specimen Tracking</Link>
+                      </div>
+                    </div>
+                  ) : (
+                    <p className="text-xs text-green-700 mt-1 flex items-center gap-1">
+                      <Check className="w-3.5 h-3.5 flex-shrink-0" />
+                      Specimen {SPECIMEN_STATUS_LABEL[selectedSpecimen?.status || ""]?.toLowerCase() || "received"}: ready to encode.
+                    </p>
+                  )
                 )}
                 {editingId && (
                   <p className="text-xs text-gray-500 mt-1 flex items-center gap-1">

@@ -286,6 +286,34 @@ export default function PrintReportPage() {
       setPathologist({ id: "pathologist", displayName: p.name, license: p.license, signatureFile: p.signatureFile || "", signatureImage: p.signatureImage });
   };
 
+  // Results encoded without a received specimen (before the specimen check, migration 018)
+  const [noSpecimen, setNoSpecimen] = useState<any[]>([]);
+  useEffect(() => {
+    if (patientResults.length === 0) { setNoSpecimen([]); return; }
+    let active = true;
+    const patientIds = [...new Set(patientResults.map((r) => r.patient_id).filter(Boolean))] as string[];
+    const requestIds = [...new Set(patientResults.map((r) => r.test_request_id).filter(Boolean))] as string[];
+    const ors = [
+      ...(requestIds.length ? [`test_request_id.in.(${requestIds.join(",")})`] : []),
+      ...(patientIds.length ? [`patient_id.in.(${patientIds.join(",")})`] : []),
+    ];
+    if (ors.length === 0) { setNoSpecimen([]); return; }
+    supabase
+      .from("specimen_tracking")
+      .select("test_request_id, patient_id, section, status")
+      .or(ors.join(","))
+      .then(({ data, error }) => {
+        if (!active || error) return;
+        const received = (data || []).filter((sp: any) => sp.status === "sample_received" || sp.status === "test_complete");
+        const sec = (v: any) => String(v || "").trim().toUpperCase();
+        setNoSpecimen(patientResults.filter((r) => !received.some((sp: any) =>
+          sec(sp.section) === sec(r.section) &&
+          ((r.test_request_id && sp.test_request_id === r.test_request_id) ||
+           ((!r.test_request_id || !sp.test_request_id) && r.patient_id && sp.patient_id === r.patient_id)))));
+      });
+    return () => { active = false; };
+  }, [patientResults]);
+
   // The signed releases behind the patient's released results
   useEffect(() => {
     const ids = [...new Set(patientResults.map((r) => r.release_id).filter(Boolean))] as string[];
@@ -792,6 +820,15 @@ export default function PrintReportPage() {
                         </span>
                       </li>
                     </ol>
+                  )}
+                  {noSpecimen.length > 0 && (
+                    <p className="mt-2 text-amber-800 bg-amber-50 border border-amber-200 rounded px-2 py-1.5 flex items-start gap-1">
+                      <AlertTriangle className="w-3.5 h-3.5 mt-0.5 flex-shrink-0" />
+                      <span>
+                        No received specimen on record for: {noSpecimen.map((r) => r.test_name).join(", ")}.
+                        These were encoded before specimen checks were required; confirm the specimen before releasing.
+                      </span>
+                    </p>
                   )}
                 </div>
               )}
