@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useReactToPrint } from 'react-to-print';
 import {
   Loader, ClipboardList, Clock, FlaskConical, CheckCircle, MapPin, Building2, Search,
-  ChevronDown, ChevronUp, AlertTriangle, Stethoscope, Printer, Bell, Eye, X,
+  ChevronDown, ChevronUp, AlertTriangle, Stethoscope, Printer, Bell, Eye, X, StickyNote,
 } from 'lucide-react';
 import { supabase } from '@/lib/supabaseClient';
 import { useAuth } from '@/lib/authContext';
@@ -13,6 +13,8 @@ import { Doctor, fetchDoctorByUser, areaLabel } from '@/lib/doctors';
 import {
   LabReportDocument, ReportData, Signatory, formatReportDateTime,
 } from '@/components/LabReport';
+import { DoctorNotesPanel } from '@/components/DoctorNotes';
+import { DoctorNote, fetchDoctorNotes } from '@/lib/doctorNotes';
 
 interface RequestedTest { section: string; test_name: string }
 
@@ -83,6 +85,9 @@ export default function DoctorDashboardPage() {
   const [previewLoading, setPreviewLoading] = useState<string | null>(null);
   const previewRef = useRef<HTMLDivElement>(null);
   const printPreview = useReactToPrint({ contentRef: previewRef, documentTitle: 'CogniLab Laboratory Report' });
+  // Doctor's Notes (migration 015), by test request id
+  const [notesByRequest, setNotesByRequest] = useState<Record<string, DoctorNote[]>>({});
+  const [notesError, setNotesError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!user) return;
@@ -126,6 +131,13 @@ export default function DoctorDashboardPage() {
         released = [...m.values()];
       }
       setResults(released);
+
+      // The doctor's own notes on these requests
+      const { notes, error: notesErr } = await fetchDoctorNotes({ requestIds: reqIds });
+      setNotesError(notesErr ?? null);
+      const byReq: Record<string, DoctorNote[]> = {};
+      for (const n of notes) (byReq[n.test_request_id] ||= []).push(n);
+      setNotesByRequest(byReq);
 
       // The doctor may read the patients on their own requests (RLS, migration 005)
       const patientIds = [...new Set(reqs.map(r => r.patient_id).filter(Boolean))];
@@ -351,6 +363,11 @@ export default function DoctorDashboardPage() {
                     </div>
                     <div className="flex items-center gap-3 flex-shrink-0">
                       {res.some(x => newIds.has(x.id)) && <span className="text-[10px] font-bold text-white bg-purple-600 px-2 py-0.5 rounded-full">NEW</span>}
+                      {(notesByRequest[r.id]?.length ?? 0) > 0 && (
+                        <span className="text-xs font-semibold text-[#3B6255] bg-[#F0F4F1] px-2 py-1 rounded flex items-center gap-1" title="Your notes on this request">
+                          <StickyNote className="w-3.5 h-3.5" /> {notesByRequest[r.id].length} note(s)
+                        </span>
+                      )}
                       {res.length > 0 && <span className="text-xs font-semibold text-purple-700 bg-purple-50 px-2 py-1 rounded">{res.length} result(s)</span>}
                       <span className={`px-3 py-1 rounded-full text-xs font-semibold ${STATUS[r.status]?.cls || 'bg-gray-100 text-gray-700'}`}>
                         {STATUS[r.status]?.label || r.status}
@@ -448,6 +465,15 @@ export default function DoctorDashboardPage() {
                           </table>
                         </div>
                       )}
+
+                      <DoctorNotesPanel
+                        requestId={r.id}
+                        patientName={r.patient_name}
+                        notes={notesByRequest[r.id] || []}
+                        onNotesChange={next => setNotesByRequest(prev => ({ ...prev, [r.id]: next }))}
+                        user={user}
+                        unavailable={notesError}
+                      />
                     </div>
                   )}
                 </li>

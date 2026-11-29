@@ -18,6 +18,7 @@ import {
   X,
   Pencil,
   Save,
+  StickyNote,
 } from "lucide-react";
 import {
   fetchPatients,
@@ -35,6 +36,8 @@ import { REQUEST_SECTIONS as TR_LAB_SECTIONS, REQUEST_TESTS as TR_TESTS_BY_SECTI
 import { priceRequestedTests } from "@/lib/prices";
 import { findAlreadyRequested } from "@/lib/database";
 import AddressFields from "@/components/AddressFields";
+import { DoctorNotesList } from "@/components/DoctorNotes";
+import { DoctorNote, fetchDoctorNotes } from "@/lib/doctorNotes";
 import { SERVICE_AREA } from "@/config/constants";
 
 function generatePatientId(existingPatients: any[]): string {
@@ -125,6 +128,9 @@ export default function PatientsPage() {
   const [labHistory, setLabHistory] = useState<any[]>([]);
   const [labHistoryLoading, setLabHistoryLoading] = useState(false);
   const [labHistoryTab, setLabHistoryTab] = useState<"all" | string>("all");
+  // Requesting doctors' shared notes on this patient (migration 015; private notes are never returned)
+  const [doctorNotes, setDoctorNotes] = useState<DoctorNote[]>([]);
+  const [doctorNotesError, setDoctorNotesError] = useState<string | null>(null);
 
   const [formData, setFormData] = useState({
   patient_id_no: "", // ← empty, generated when button is clicked
@@ -476,6 +482,12 @@ export default function PatientsPage() {
     setLabHistoryLoading(true);
     setLabHistory([]);
     setLabHistoryTab("all");
+    setDoctorNotes([]);
+    setDoctorNotesError(null);
+    fetchDoctorNotes({ patientId: patient.id }).then(({ notes, error }) => {
+      setDoctorNotes(notes);
+      setDoctorNotesError(error ?? null);
+    });
     try {
       if (USE_MOCK_DATA) {
         // Filter mock test requests by patient id
@@ -1361,6 +1373,16 @@ export default function PatientsPage() {
                     </p>
                   </div>
                 </div>
+              </div>
+
+              {/* Doctor's Notes (read-only for lab staff) */}
+              <div className="bg-[#F0F4F1] p-6 rounded-lg border border-[#CBDED3]">
+                <h4 className="text-lg font-bold text-gray-800 mb-1 flex items-center gap-2">
+                  <StickyNote className="w-5 h-5 text-[#3B6255]" />
+                  Doctor&apos;s Notes
+                </h4>
+                <p className="text-xs text-gray-500 mb-4">Findings, remarks and recommendations shared by the requesting doctor. Read-only.</p>
+                <DoctorNotesList notes={doctorNotes} error={doctorNotesError} />
               </div>
 
               {/* Lab History */}
