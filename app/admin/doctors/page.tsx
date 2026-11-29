@@ -8,6 +8,7 @@ import {
 } from '@/lib/doctors';
 import { DOCTOR_SPECIALIZATIONS, SERVICE_AREA } from '@/config/constants';
 import AddressFields from '@/components/AddressFields';
+import { useBusy } from '@/components/BusyProvider';
 
 const OTHER_SPEC = '__other__';
 const isPredefinedSpec = (v?: string | null) => DOCTOR_SPECIALIZATIONS.some(s => s.name === v);
@@ -29,6 +30,7 @@ const inputCls = (err?: string) =>
 
 export default function DoctorsPage() {
   const { user } = useAuth();
+  const runBusy = useBusy();
   const [doctors, setDoctors] = useState<Doctor[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -154,21 +156,25 @@ export default function DoctorsPage() {
 
   const handleDelete = async (d: Doctor) => {
     if (!confirm(`Delete ${d.full_name}${d.user_id ? ' and their login' : ''}? Doctors with test requests can't be deleted; set them Inactive instead.`)) return;
-    try {
-      await deleteDoctor(d, user);
-      await load();
-    } catch (err: any) {
-      setNotice({ type: 'err', text: err.message });
-    }
+    return await runBusy(`Deleting ${d.full_name}…`, async () => {
+      try {
+        await deleteDoctor(d, user);
+        await load();
+      } catch (err: any) {
+        setNotice({ type: 'err', text: err.message });
+      }
+    });
   };
 
   const toggleStatus = async (d: Doctor) => {
-    try {
-      await updateDoctor(d.id, { full_name: d.full_name, status: d.status === 'active' ? 'inactive' : 'active' }, user);
-      await load();
-    } catch (err: any) {
-      setNotice({ type: 'err', text: err.message });
-    }
+    return await runBusy(d.status === 'active' ? `Deactivating ${d.full_name}…` : `Activating ${d.full_name}…`, async () => {
+      try {
+        await updateDoctor(d.id, { full_name: d.full_name, status: d.status === 'active' ? 'inactive' : 'active' }, user);
+        await load();
+      } catch (err: any) {
+        setNotice({ type: 'err', text: err.message });
+      }
+    });
   };
 
   const submitAccount = async () => {

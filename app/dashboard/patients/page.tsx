@@ -41,6 +41,7 @@ import { ageFromBirthdate, formatAge, toPHDate as todayPH } from "@/lib/dates";
 import { DoctorNotesList } from "@/components/DoctorNotes";
 import { DoctorNote, fetchDoctorNotes } from "@/lib/doctorNotes";
 import { SERVICE_AREA } from "@/config/constants";
+import { useBusy } from '@/components/BusyProvider';
 
 function generatePatientId(existingPatients: any[]): string {
   const year = new Date().getFullYear().toString().slice(-2); // "26"
@@ -93,6 +94,7 @@ const toLocalDatetimeValue = (date: Date): string => {
 // ── Test-form constants removed (test entry moved to Test Request module) ──
 export default function PatientsPage() {
   const { user } = useAuth();
+  const runBusy = useBusy();
   const router = useRouter();
   const [showForm, setShowForm] = useState(false);
   const [patients, setPatients] = useState<Patient[]>([]);
@@ -512,16 +514,18 @@ export default function PatientsPage() {
   };
   const handleDelete = async () => {
     if (!patientToDelete) return;
-    try {
-      await deletePatient(patientToDelete.id, user);
-    } catch (err: any) {
-      setDeleteError(err.message); // keep the dialog open and explain why
-      return;
-    }
-    setDeleteError(null);
-    await loadPatients();
-    setShowDeleteModal(false);
-    setPatientToDelete(null);
+    return await runBusy("Deleting patient…", async () => {
+      try {
+        await deletePatient(patientToDelete.id, user);
+      } catch (err: any) {
+        setDeleteError(err.message); // keep the dialog open and explain why
+        return;
+      }
+      setDeleteError(null);
+      await loadPatients();
+      setShowDeleteModal(false);
+      setPatientToDelete(null);
+    });
   };
 
   // ── Edit Demographics ────────────────────────────────────────────────────

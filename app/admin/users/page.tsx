@@ -12,6 +12,7 @@ import {
   PathologistSettings, fetchPathologist, fetchSignatureImages, fetchSignatureStatus,
   removeUserSignature, saveUserSignature, savePathologist,
 } from '@/lib/signatures';
+import { useBusy } from '@/components/BusyProvider';
 
 type Role = 'member' | 'senior_medtech' | 'admin' | 'doctor';
 
@@ -58,6 +59,7 @@ export default function UserManagementPage() {
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const { user: me } = useAuth();
+  const runBusy = useBusy();
   const [tempPassword, setTempPassword] = useState('');
   const [pageError, setPageError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -225,13 +227,15 @@ export default function UserManagementPage() {
 
   const handleDelete = async (id: string) => {
     if (!confirm('Delete this user and their login? They will no longer be able to sign in.')) return;
-    try {
-      await deleteStaffAccount(id); // removes the profile AND the login
-      setPageError(null);
-    } catch (err: any) {
-      setPageError(err.message);
-    }
-    await loadUsers();
+    return await runBusy("Deleting user…", async () => {
+      try {
+        await deleteStaffAccount(id); // removes the profile AND the login
+        setPageError(null);
+      } catch (err: any) {
+        setPageError(err.message);
+      }
+      await loadUsers();
+    });
   };
 
   const openReset = (u: User) => {

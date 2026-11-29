@@ -27,6 +27,7 @@ import PhysicianPicker from "@/components/PhysicianPicker";
 import { REQUEST_SECTIONS as LAB_SECTIONS, REQUEST_TESTS as TESTS_BY_SECTION } from "@/config/testCatalog";
 import { priceRequestedTests } from "@/lib/prices";
 import { findAlreadyRequested } from "@/lib/database";
+import { useBusy } from '@/components/BusyProvider';
 
 // ─── Constants (mirrors your existing LAB_SECTIONS / TESTS_BY_SECTION) ────────
 
@@ -258,6 +259,7 @@ const deleteTestRequest = async (
 
 export default function TestRequestPage() {
   const { user } = useAuth();
+  const runBusy = useBusy();
 
   // Data
   const [patients, setPatients] = useState<Patient[]>([]);
@@ -460,38 +462,42 @@ export default function TestRequestPage() {
     id: string,
     status: TestRequest["status"]
   ) => {
-    if (status === "cancelled") {
-      if (hasResults.has(id)) {
-        setRowError("This request already has results, so it can't be cancelled.");
-        return;
+    return await runBusy(status === "cancelled" ? "Cancelling request…" : "Updating request…", async () => {
+      if (status === "cancelled") {
+        if (hasResults.has(id)) {
+          setRowError("This request already has results, so it can't be cancelled.");
+          return;
+        }
+        // The patient shouldn't owe for cancelled tests
+        if (!USE_MOCK_DATA) {
+          await supabase.from("billing").delete().eq("test_request_id", id).eq("status", "unpaid");
+        }
       }
-      // The patient shouldn't owe for cancelled tests
-      if (!USE_MOCK_DATA) {
-        await supabase.from("billing").delete().eq("test_request_id", id).eq("status", "unpaid");
-      }
-    }
-    setRowError(null);
-    await updateTestRequestStatus(id, status, user);
-    setTestRequests((prev) =>
-      prev.map((r) => (r.id === id ? { ...r, status } : r))
-    );
+      setRowError(null);
+      await updateTestRequestStatus(id, status, user);
+      setTestRequests((prev) =>
+        prev.map((r) => (r.id === id ? { ...r, status } : r))
+      );
+    });
   };
 
   // ── Delete ───────────────────────────────────────────────────────────────────
   const handleDelete = async (id: string) => {
-    if (hasResults.has(id) || hasPaidBill.has(id)) {
-      setRowError("Requests with results or paid bills can't be deleted. Cancel it instead if no results exist.");
+    return await runBusy("Deleting request…", async () => {
+      if (hasResults.has(id) || hasPaidBill.has(id)) {
+        setRowError("Requests with results or paid bills can't be deleted. Cancel it instead if no results exist.");
+        setDeleteConfirmId(null);
+        return;
+      }
+      if (!USE_MOCK_DATA) {
+        await supabase.from("billing").delete().eq("test_request_id", id).eq("status", "unpaid");
+      }
+      setRowError(null);
+      await deleteTestRequest(id, user);
+      setTestRequests((prev) => prev.filter((r) => r.id !== id));
       setDeleteConfirmId(null);
-      return;
-    }
-    if (!USE_MOCK_DATA) {
-      await supabase.from("billing").delete().eq("test_request_id", id).eq("status", "unpaid");
-    }
-    setRowError(null);
-    await deleteTestRequest(id, user);
-    setTestRequests((prev) => prev.filter((r) => r.id !== id));
-    setDeleteConfirmId(null);
-    if (expandedId === id) setExpandedId(null);
+      if (expandedId === id) setExpandedId(null);
+    });
   };
 
   // ── Filtered list ─────────────────────────────────────────────────────────────

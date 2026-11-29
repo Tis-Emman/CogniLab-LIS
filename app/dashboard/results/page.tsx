@@ -37,6 +37,7 @@ import { TEST_REFERENCE_RANGES } from "@/lib/mockData";
 import { useAuth } from "@/lib/authContext";
 import { isSeniorMedtech } from "@/lib/roles";
 import { supabase } from "@/lib/supabaseClient";
+import { useBusy } from '@/components/BusyProvider';
 
 // What happens next at each status. Statuses are moved by the system, not by hand:
 //   saved -> For Verification -> (Senior MedTech QC) -> Approved or back to Encoding
@@ -527,6 +528,7 @@ function abnormalArrow(status: string | null): string {
 
 export default function TestResultsPage() {
   const { user } = useAuth();
+  const runBusy = useBusy();
   const [selectedSection, setSelectedSection] = useState<string>("");
   const [selectedTest, setSelectedTest] = useState<string>("");
   const [patientName, setPatientName] = useState("");
@@ -1565,14 +1567,16 @@ export default function TestResultsPage() {
 
   const handleDelete = async () => {
     if (!resultToDelete) return;
-    try {
-      await deleteTestResult(resultToDelete.id, user);
-      setActionError(null);
-    } catch (err: any) {
-      setActionError(err.message);
-    }
-    await loadResults();
-    setResultToDelete(null);
+    return await runBusy("Deleting result…", async () => {
+      try {
+        await deleteTestResult(resultToDelete.id, user);
+        setActionError(null);
+      } catch (err: any) {
+        setActionError(err.message);
+      }
+      await loadResults();
+      setResultToDelete(null);
+    });
   };
 
   // Senior MedTech re-opens a released result so it can be corrected

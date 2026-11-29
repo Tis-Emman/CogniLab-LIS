@@ -34,6 +34,7 @@ import { fetchTestResults, fetchPatients, updateTestResult } from "@/lib/databas
 import { supabase } from "@/lib/supabaseClient";
 import { useAuth } from "@/lib/authContext";
 import { logActivity } from "@/lib/database";
+import { useBusy } from '@/components/BusyProvider';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -530,6 +531,7 @@ const isSeniorOrAbove = (user: any): boolean => {
 
 export default function QualityCheckingPage() {
   const { user } = useAuth();
+  const runBusy = useBusy();
   const router = useRouter();
 
   // Data
@@ -669,33 +671,35 @@ export default function QualityCheckingPage() {
 
   const handleDeleteQC = async () => {
     if (!qcToDelete) return;
-    const target = testResults.find((r) => r.id === qcToDelete.test_result_id);
-    if (target?.status === "released") {
-      setPageError("The QC record of a released result can't be deleted (it's part of the released report).");
-      setQcToDelete(null);
-      return;
-    }
-    if (USE_MOCK_DATA) {
-      MOCK_QC_CHECKS = MOCK_QC_CHECKS.filter((q) => q.id !== qcToDelete.id);
-    } else {
-      const { error } = await supabase.from("quality_checks").delete().eq("id", qcToDelete.id);
-      if (error) {
-        setPageError(error.message);
+    return await runBusy("Deleting quality check…", async () => {
+      const target = testResults.find((r) => r.id === qcToDelete.test_result_id);
+      if (target?.status === "released") {
+        setPageError("The QC record of a released result can't be deleted (it's part of the released report).");
         setQcToDelete(null);
         return;
       }
-      // Without its PASS, an approved result must be verified again
-      const otherPass = qcChecks.some(
-        (q) => q.id !== qcToDelete.id && q.test_result_id === qcToDelete.test_result_id && q.qc_result === "pass"
-      );
-      if (target?.status === "approved" && !otherPass) {
-        try {
-          await updateTestResult(target.id, { status: "for_verification" }, user);
-        } catch { /* the database trigger (migration 009) also handles this */ }
+      if (USE_MOCK_DATA) {
+        MOCK_QC_CHECKS = MOCK_QC_CHECKS.filter((q) => q.id !== qcToDelete.id);
+      } else {
+        const { error } = await supabase.from("quality_checks").delete().eq("id", qcToDelete.id);
+        if (error) {
+          setPageError(error.message);
+          setQcToDelete(null);
+          return;
+        }
+        // Without its PASS, an approved result must be verified again
+        const otherPass = qcChecks.some(
+          (q) => q.id !== qcToDelete.id && q.test_result_id === qcToDelete.test_result_id && q.qc_result === "pass"
+        );
+        if (target?.status === "approved" && !otherPass) {
+          try {
+            await updateTestResult(target.id, { status: "for_verification" }, user);
+          } catch { /* the database trigger (migration 009) also handles this */ }
+        }
       }
-    }
-    setQcChecks((prev) => prev.filter((q) => q.id !== qcToDelete.id));
-    setQcToDelete(null);
+      setQcChecks((prev) => prev.filter((q) => q.id !== qcToDelete.id));
+      setQcToDelete(null);
+    });
   };
 
   const closeQCForm = () => {

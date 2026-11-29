@@ -1,10 +1,11 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { CheckCircle, Clock, TrendingUp, AlertCircle, Download, FileText, Banknote, Trash2, Undo2, Receipt, X, XCircle } from 'lucide-react';
+import { CheckCircle, Clock, TrendingUp, AlertCircle, Download, FileText, Banknote, Trash2, Undo2, Receipt, X, XCircle, Lock } from 'lucide-react';
 import { fetchBilling, updateBillingStatus, deleteBilling, logActivity } from '@/lib/database';
 import { useAuth } from '@/lib/authContext';
 import { supabase } from '@/lib/supabaseClient';
+import { useBusy } from '@/components/BusyProvider';
 
 interface BillingRecord {
   id: string;
@@ -28,6 +29,7 @@ interface BillingRecord {
 
 export default function BillingPage() {
   const { user } = useAuth();
+  const runBusy = useBusy();
   const [billings, setBillings] = useState<BillingRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
@@ -243,76 +245,110 @@ export default function BillingPage() {
     loadBilling();
   }, []);
 
+  // bill id -> why its payment can't be undone (lab work started; migration 019)
+  const [undoLocks, setUndoLocks] = useState<Record<string, string>>({});
+
+  const loadUndoLocks = async (rows: BillingRecord[]) => {
+    const paid = rows.filter((b) => (b.status || b.paymentStatus) === 'paid');
+    if (paid.length === 0) { setUndoLocks({}); return; }
+    const ids = paid.map((b) => String(b.id));
+    const requestIds = [...new Set(paid.map((b) => (b as any).test_request_id).filter(Boolean).map(String))];
+    const [specs, results] = await Promise.all([
+      supabase.from('specimen_tracking').select('billing_id, status').in('billing_id', ids),
+      requestIds.length
+        ? supabase.from('test_results').select('test_request_id, section').in('test_request_id', requestIds)
+        : Promise.resolve({ data: [] as any[] }),
+    ]);
+    const sec = (v: any) => String(v || '').trim().toUpperCase();
+    const locks: Record<string, string> = {};
+    for (const b of paid) {
+      const sp = (specs.data || []).find((x: any) => String(x.billing_id) === String(b.id));
+      if (sp && sp.status && sp.status !== 'pending_accession') {
+        locks[String(b.id)] = 'The specimen was already collected, so this payment can\'t be undone.';
+        continue;
+      }
+      const reqId = (b as any).test_request_id;
+      if (reqId && (results.data || []).some((r: any) => String(r.test_request_id) === String(reqId) && sec(r.section) === sec(b.section))) {
+        locks[String(b.id)] = 'A result is already encoded for this test, so this payment can\'t be undone.';
+      }
+    }
+    setUndoLocks(locks);
+  };
+
   const loadBilling = async () => {
     setLoading(true);
     const data = await fetchBilling();
     setBillings(data);
     setLoading(false);
+    loadUndoLocks(data).catch((e) => console.warn('[billing] undo check skipped:', e));
   };
 
   const handlePaymentStatusChange = async (id: string, newStatus: 'paid' | 'unpaid', orNo?: string) => {
-    const billing = billings.find(b => b.id === id);
-    try {
-      await updateBillingStatus(
-        id,
-        newStatus,
-        user,
-        newStatus === 'paid'
-          ? { or_number: orNo?.trim() || null, date_paid: new Date().toISOString() }
-          : { or_number: null, date_paid: null },
-      );
-      setBillingError(null);
-    } catch (err: any) {
-      setBillingError(err.message);
-      return false;
-    }
-
-    if (newStatus === 'paid' && billing) {
-      // Auto-create specimen_tracking record if one doesn't exist yet
-      const { data: existing } = await supabase
-        .from('specimen_tracking')
-        .select('id')
-        .eq('billing_id', id)
-        .maybeSingle();
-
-      if (!existing) {
-        await supabase.from('specimen_tracking').insert([{
-          patient_name: billing.patient_name || billing.patientName || '',
-          test_name:    billing.test_name    || billing.testName    || '',
-          section:      billing.section      || '',
-          billing_id:   id,
-          // link the specimen to the patient and request (not just the name)
-          patient_id:      (billing as any).patient_id ?? null,
-          test_request_id: (billing as any).test_request_id ?? null,
-          status:       'pending_accession',
-        }]);
+    return await runBusy(newStatus === 'paid' ? 'Recording payment…' : 'Undoing payment…', async () => {
+      const billing = billings.find(b => b.id === id);
+      try {
+        await updateBillingStatus(
+          id,
+          newStatus,
+          user,
+          newStatus === 'paid'
+            ? { or_number: orNo?.trim() || null, date_paid: new Date().toISOString() }
+            : { or_number: null, date_paid: null },
+        );
+        setBillingError(null);
+      } catch (err: any) {
+        setBillingError(err.message);
+        return false;
       }
-    }
 
-    if (newStatus === 'unpaid') {
-      // Remove specimen only if it hasn't progressed past pending_accession
-      await supabase
-        .from('specimen_tracking')
-        .delete()
-        .eq('billing_id', id)
-        .eq('status', 'pending_accession');
-    }
+      if (newStatus === 'paid' && billing) {
+        // Auto-create specimen_tracking record if one doesn't exist yet
+        const { data: existing } = await supabase
+          .from('specimen_tracking')
+          .select('id')
+          .eq('billing_id', id)
+          .maybeSingle();
 
-    await logActivity({
-      user_id: user?.id,
-      user_name: user?.full_name || 'Unknown User',
-      encryption_key: user?.encryption_key || '',
-      action: 'edit',
-      resource: `Billing Status Updated`,
-      resource_type: 'Billing',
-      description: `Changed billing status to ${newStatus.toUpperCase()}`,
+        if (!existing) {
+          await supabase.from('specimen_tracking').insert([{
+            patient_name: billing.patient_name || billing.patientName || '',
+            test_name:    billing.test_name    || billing.testName    || '',
+            section:      billing.section      || '',
+            billing_id:   id,
+            // link the specimen to the patient and request (not just the name)
+            patient_id:      (billing as any).patient_id ?? null,
+            test_request_id: (billing as any).test_request_id ?? null,
+            status:       'pending_accession',
+          }]);
+        }
+      }
+
+      if (newStatus === 'unpaid') {
+        // Remove specimen only if it hasn't progressed past pending_accession
+        await supabase
+          .from('specimen_tracking')
+          .delete()
+          .eq('billing_id', id)
+          .eq('status', 'pending_accession');
+      }
+
+      await logActivity({
+        user_id: user?.id,
+        user_name: user?.full_name || 'Unknown User',
+        encryption_key: user?.encryption_key || '',
+        action: 'edit',
+        resource: `Billing Status Updated`,
+        resource_type: 'Billing',
+        description: `Changed billing status to ${newStatus.toUpperCase()}`,
+      });
+      await loadBilling();
+      return true;
     });
-    await loadBilling();
-    return true;
   };
 
   const handleDeleteBilling = async (id: string) => {
-    if (confirm('Delete this billing record?')) {
+    if (!confirm('Delete this unpaid bill?')) return;
+    await runBusy('Deleting bill…', async () => {
       const billing = billings.find(b => b.id === id);
       try {
         await deleteBilling(id);
@@ -331,7 +367,7 @@ export default function BillingPage() {
         description: `Deleted billing record for ${billing?.patient_name || 'Unknown Patient'}: ${billing?.description || ''}. Amount: ₱${billing?.amount.toFixed(2) || '0.00'}`,
       });
       await loadBilling();
-    }
+    });
   };
 
   const totalRevenue = billings
@@ -558,15 +594,24 @@ export default function BillingPage() {
                         </button>
                       </div>
                     ) : (
+                      undoLocks[String(billing.id)] ? (
+                        <span
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-semibold text-gray-400 bg-gray-50 cursor-not-allowed"
+                          title={`${undoLocks[String(billing.id)]} Lab work has started.`}
+                        >
+                          <Lock className="w-3.5 h-3.5" /> Undo locked
+                        </span>
+                      ) : (
                       <button
                         onClick={() => {
-                          if (confirm('Undo this payment? (Not allowed once its results are approved or released.)')) handleMarkUnpaid(billing);
+                          if (confirm('Undo this payment? Only do this to fix a payment entered by mistake. It can\'t be undone after the specimen is collected.')) handleMarkUnpaid(billing);
                         }}
                         className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-semibold text-gray-500 hover:text-orange-700 hover:bg-orange-50 transition"
-                        title="Undo payment (not allowed once its results are approved or released)"
+                        title="Undo a payment entered by mistake (only before the specimen is collected)"
                       >
                         <Undo2 className="w-3.5 h-3.5" /> Undo
                       </button>
+                      )
                     )}
                   </td>
                 </tr>
