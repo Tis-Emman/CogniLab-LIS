@@ -55,7 +55,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     // MOCK MODE: Don't auto-login, just stop loading so the login page shows
     if (USE_MOCK_DATA) {
-      console.log('🎭 Using MOCK authentication');
+      console.log('Using MOCK authentication');
       setLoading(false);
       return;
     }
@@ -229,7 +229,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         throw new Error('Authentication failed');
       }
 
-      console.log('✓ Authenticated with Supabase, fetching user profile...');
+      console.log('Authenticated with Supabase, fetching user profile...');
       setAuthUser(data.user);
 
       // Fetch user profile from custom users table

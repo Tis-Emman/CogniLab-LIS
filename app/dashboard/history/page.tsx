@@ -8,6 +8,7 @@ import {
   Clock,
   Download,
   Loader,
+  ShieldCheck,
 } from "lucide-react";
 import { fetchAuditLogs } from "@/lib/database";
 
@@ -321,7 +322,7 @@ export default function AccessHistoryPage() {
       {/* Security Notes */}
       <div className="bg-[#CBDED3] border-l-4 border-[#3B6255] p-6 rounded-lg">
         <h3 className="font-semibold text-[#3B6255] mb-2">
-          🔐 Audit & Compliance
+          <span className="inline-flex items-center gap-2"><ShieldCheck className="w-4 h-4 flex-shrink-0" />Audit &amp; Compliance</span>
         </h3>
         <ul className="text-sm text-[#3B6255] space-y-1 list-disc list-inside">
           <li>

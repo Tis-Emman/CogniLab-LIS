@@ -181,7 +181,7 @@ export function getAbnormalStatus(
 
 export const fetchUsers = async () => {
   if (USE_MOCK_DATA) {
-    console.log('📦 Using MOCK data for users');
+    console.log('Using MOCK data for users');
     return MOCK_USERS;
   }
   
@@ -261,7 +261,7 @@ export const deleteUser = async (id: string) => {
 
 export const fetchPatients = async () => {
   if (USE_MOCK_DATA) {
-    console.log('📦 Using MOCK data for patients');
+    console.log('Using MOCK data for patients');
     return MOCK_PATIENTS;
   }
   
@@ -462,7 +462,7 @@ export const deletePatient = async (id: string, currentUser?: any) => {
 
 export const fetchTestResults = async () => {
   if (USE_MOCK_DATA) {
-    console.log('📦 Using MOCK data for test results');
+    console.log('Using MOCK data for test results');
     return MOCK_TEST_RESULTS;
   }
   
@@ -1028,7 +1028,7 @@ export const amendTestResult = async (id: string, reason: string, currentUser?: 
 
 export const fetchBilling = async () => {
   if (USE_MOCK_DATA) {
-    console.log('📦 Using MOCK data for billing');
+    console.log('Using MOCK data for billing');
     return MOCK_BILLING;
   }
   
@@ -1189,7 +1189,7 @@ export const deleteBilling = async (id: string) => {
 
 export const fetchAuditLogs = async () => {
   if (USE_MOCK_DATA) {
-    console.log('📦 Using MOCK data for audit logs');
+    console.log('Using MOCK data for audit logs');
     return MOCK_AUDIT_LOGS;
   }
   

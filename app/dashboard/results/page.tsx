@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect } from "react";
+import Link from "next/link";
 import {
   Plus,
   CheckCircle,
@@ -9,7 +10,7 @@ import {
   ArrowRight,
   Edit2,
   Loader,
-  Printer,
+  FileText,
   DollarSign,
   CreditCard,
   ChevronRight,
@@ -19,6 +20,7 @@ import {
   RotateCcw,
   Lock,
   X,
+  AlertTriangle,
 } from "lucide-react";
 import {
   fetchTestResults,
@@ -153,6 +155,7 @@ const StatusStepper = ({
 
 interface TestResult {
   id: string;
+  patient_id?: string | null;
   patient_name: string;
   section: string;
   test_name: string;
@@ -553,8 +556,6 @@ export default function TestResultsPage() {
   const [updatingStatusId, setUpdatingStatusId] = useState<string | null>(null);
   const [patients, setPatients] = useState<any[]>([]);
   const [billings, setBillings] = useState<any[]>([]);
-  const [printResult, setPrintResult] = useState<TestResult | null>(null);
-  const printRef = useRef<HTMLDivElement>(null);
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [expandedStepperId, setExpandedStepperId] = useState<string | null>(
@@ -698,24 +699,6 @@ export default function TestResultsPage() {
     if (status === "low")
       return { symbol: "↓", color: "text-blue-500", label: "LOW" };
     return { symbol: "", color: "text-green-600", label: "NORMAL" };
-  };
-
-  const handlePrint = (result: TestResult) => {
-    const isCbcComponent =
-      result.section === "HEMATOLOGY" &&
-      ["Neutrophils", "Lymphocytes", "Monocytes", "Eosinophils", "Basophils"].includes(result.test_name);
-    const billingTestName = isCbcComponent ? "CBC" : result.test_name;
-    const billing = billings.find(
-      (b) => b.test_name === billingTestName && b.patient_name === result.patient_name,
-    );
-    if (!billing || billing.status !== "paid") {
-      alert("⚠️ Cannot print report. This patient has an unpaid balance. Please settle the billing first.");
-      return;
-    }
-    setPrintResult(result);
-    setTimeout(() => {
-      if (printRef.current) window.print();
-    }, 100);
   };
 
   const moveToNextStatus = async (resultId: string, currentStatus: string) => {
@@ -1634,7 +1617,7 @@ export default function TestResultsPage() {
       {actionError && (
         <div className="bg-red-50 border border-red-200 text-red-700 rounded-lg px-4 py-3 text-sm flex justify-between gap-4">
           <span>{actionError}</span>
-          <button onClick={() => setActionError(null)} className="font-bold">✕</button>
+          <button onClick={() => setActionError(null)} className="font-bold" aria-label="Dismiss"><X className="w-4 h-4 flex-shrink-0" /></button>
         </div>
       )}
       {/* Header */}
@@ -1659,7 +1642,7 @@ export default function TestResultsPage() {
           className="px-6 py-3 bg-gradient-to-r from-[#3B6255] to-green-900 text-white rounded-lg hover:shadow-lg transition font-semibold flex items-center gap-2"
         >
           {showForm ? (
-            <>✕ Cancel</>
+            <><X className="w-5 h-5" /> Cancel</>
           ) : (
             <>
               <Plus className="w-5 h-5" />
@@ -1747,7 +1730,7 @@ export default function TestResultsPage() {
                 if (!hasUnpaid) return null;
                 return (
                   <div className="mt-2 flex items-start gap-2 px-4 py-3 bg-red-50 border border-red-300 rounded-lg text-red-700 text-sm">
-                    <span className="text-lg leading-none">⚠️</span>
+                    <AlertTriangle className="w-5 h-5 flex-shrink-0 mt-0.5" />
                     <div>
                       <p className="font-semibold">Unpaid balance detected</p>
                       <p className="text-xs mt-0.5 text-red-500">This patient has an outstanding bill. Please settle the payment in Billing before encoding results.</p>
@@ -1814,7 +1797,7 @@ export default function TestResultsPage() {
                 <div
                   className={`mt-3 p-3 rounded-lg text-sm border ${selectedSection === "CLINICAL CHEMISTRY" ? "bg-[#CBDED3] border-[#8BA49A] text-[#3B6255]" : "bg-yellow-50 border-yellow-300 text-yellow-800"}`}
                 >
-                  <p>✓ Tests available in this section</p>
+                  <p className="flex items-center gap-1"><Check className="w-3.5 h-3.5" />Tests available in this section</p>
                 </div>
               )}
             </div>
@@ -2995,10 +2978,10 @@ export default function TestResultsPage() {
                     {submitting
                       ? "Saving..."
                       : isUnpaid
-                        ? "⚠️ Unpaid — Cannot Save"
+                        ? <span className="inline-flex items-center justify-center gap-2"><AlertTriangle className="w-4 h-4" />Unpaid — Cannot Save</span>
                         : editingId
-                          ? "✓ Update Result"
-                          : "✓ Save Test Result"}
+                          ? <span className="inline-flex items-center justify-center gap-2"><Check className="w-4 h-4" />Update Result</span>
+                          : <span className="inline-flex items-center justify-center gap-2"><Check className="w-4 h-4" />Save Test Result</span>}
                   </button>
                 );
               })()}
@@ -3082,7 +3065,7 @@ export default function TestResultsPage() {
                     onClick={() => setSearchTerm("")}
                     className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
                   >
-                    ✕
+                    <X className="w-4 h-4" />
                   </button>
                 )}
               </div>
@@ -3276,9 +3259,9 @@ export default function TestResultsPage() {
                           className={`px-3 py-1 rounded-full text-xs font-semibold flex items-center gap-1 w-fit ${billing?.status === "paid" ? "bg-green-100 text-green-800" : "bg-yellow-100 text-yellow-800"}`}
                         >
                           {billing?.status === "paid" ? (
-                            <>✓ Paid</>
+                            <><Check className="w-3 h-3" />Paid</>
                           ) : (
-                            <>⏳ Unpaid</>
+                            <><Clock className="w-3 h-3" />Unpaid</>
                           )}
                         </span>
                       </td>
@@ -3295,7 +3278,7 @@ export default function TestResultsPage() {
                             </button>
                           ) : (
                             <span className="text-gray-400 text-sm flex items-center gap-1" title="Released results are locked. Ask a Senior MedTech to amend.">
-                              🔒 Locked
+                              <Lock className="w-4 h-4" /> Locked
                             </span>
                           )
                         ) : (
@@ -3308,26 +3291,15 @@ export default function TestResultsPage() {
                             {result.status === "approved" ? "Edit (re-verify)" : "Edit"}
                           </button>
                         )}
-                        {result.status === "released" && (
-                          billing?.status === "paid" ? (
-                            <button
-                              onClick={() => handlePrint(result)}
-                              className="text-blue-600 hover:text-blue-800 font-semibold text-sm flex items-center gap-1"
-                              title="Print Result"
-                            >
-                              <Printer className="w-4 h-4" />
-                              Print
-                            </button>
-                          ) : (
-                            <button
-                              disabled
-                              className="text-gray-400 font-semibold text-sm flex items-center gap-1 cursor-not-allowed"
-                              title="⚠️ Unpaid — settle billing before printing"
-                            >
-                              <Printer className="w-4 h-4" />
-                              Print
-                            </button>
-                          )
+                        {(result.status === "approved" || result.status === "released") && (
+                          <Link
+                            href={`/dashboard/report?patient=${encodeURIComponent(result.patient_id || "")}&name=${encodeURIComponent(result.patient_name || "")}`}
+                            className="text-blue-600 hover:text-blue-800 font-semibold text-sm flex items-center gap-1 whitespace-nowrap"
+                            title="Release, print or save the official signed report in Reports"
+                          >
+                            <FileText className="w-4 h-4" />
+                            Open in Reports
+                          </Link>
                         )}
                         {result.status !== "approved" && result.status !== "released" && (
                           <button
@@ -3528,298 +3500,6 @@ export default function TestResultsPage() {
           );
         })()}
 
-      {/* Print Report */}
-      {printResult &&
-        (() => {
-          const billing = billings.find(
-            (b) =>
-              b.test_name === printResult.test_name &&
-              b.patient_name === printResult.patient_name,
-          );
-          const price = getTestPrice(
-            printResult.test_name,
-            printResult.section,
-          );
-          const abnormalStatus = getAbnormalStatus(
-            printResult.result_value,
-            printResult.test_name,
-            printResult.section,
-          );
-          const statusDisplay =
-            abnormalStatus === "high"
-              ? "↑ HIGH"
-              : abnormalStatus === "low"
-                ? "↓ LOW"
-                : "✓ NORMAL";
-          return (
-            <div ref={printRef} style={{ display: "none" }}>
-              <div
-                style={{
-                  fontFamily: "Arial, sans-serif",
-                  padding: "40px",
-                  maxWidth: "800px",
-                  margin: "0 auto",
-                  color: "#000",
-                }}
-              >
-                <div
-                  style={{
-                    textAlign: "center",
-                    marginBottom: "30px",
-                    borderBottom: "2px solid #3B6255",
-                    paddingBottom: "20px",
-                  }}
-                >
-                  <h1
-                    style={{
-                      margin: "0 0 5px 0",
-                      fontSize: "24px",
-                      fontWeight: "bold",
-                    }}
-                  >
-                    Laboratory Test Result
-                  </h1>
-                  <p style={{ margin: "0", fontSize: "12px", color: "#666" }}>
-                    Professional Laboratory Information System
-                  </p>
-                </div>
-                <div style={{ marginBottom: "30px" }}>
-                  <h3
-                    style={{
-                      fontSize: "14px",
-                      fontWeight: "bold",
-                      marginBottom: "10px",
-                      borderBottom: "1px solid #ccc",
-                      paddingBottom: "5px",
-                    }}
-                  >
-                    PATIENT INFORMATION
-                  </h3>
-                  <div
-                    style={{
-                      display: "grid",
-                      gridTemplateColumns: "1fr 1fr",
-                      gap: "20px",
-                      fontSize: "13px",
-                    }}
-                  >
-                    <div>
-                      <p
-                        style={{
-                          margin: "5px 0",
-                          fontSize: "12px",
-                          color: "#666",
-                        }}
-                      >
-                        Patient Name:
-                      </p>
-                      <p
-                        style={{
-                          margin: "0",
-                          fontWeight: "bold",
-                          fontSize: "14px",
-                        }}
-                      >
-                        {printResult.patient_name}
-                      </p>
-                    </div>
-                    <div>
-                      <p
-                        style={{
-                          margin: "5px 0",
-                          fontSize: "12px",
-                          color: "#666",
-                        }}
-                      >
-                        Date of Test:
-                      </p>
-                      <p
-                        style={{
-                          margin: "0",
-                          fontWeight: "bold",
-                          fontSize: "14px",
-                        }}
-                      >
-                        {new Date(printResult.date_created).toLocaleDateString(
-                          "en-US",
-                          { year: "numeric", month: "long", day: "numeric" },
-                        )}
-                      </p>
-                    </div>
-                  </div>
-                </div>
-                <div style={{ marginBottom: "30px" }}>
-                  <h3
-                    style={{
-                      fontSize: "14px",
-                      fontWeight: "bold",
-                      marginBottom: "10px",
-                      borderBottom: "1px solid #ccc",
-                      paddingBottom: "5px",
-                    }}
-                  >
-                    TEST RESULT
-                  </h3>
-                  {/* Section + Status info */}
-                  <div style={{ fontSize: "13px", marginBottom: "12px" }}>
-                    <span style={{ fontWeight: "bold" }}>Laboratory Section: </span>
-                    {printResult.section}
-                    {"  "}
-                    <span
-                      style={{
-                        marginLeft: "16px",
-                        fontWeight: "bold",
-                        color: abnormalStatus === "high" || abnormalStatus === "alert-high" ? "#c0392b" : abnormalStatus === "low" || abnormalStatus === "alert-low" ? "#2471a3" : "#3B6255",
-                      }}
-                    >
-                      {statusDisplay}
-                    </span>
-                  </div>
-
-                  {/* Results table: Test | Result | Reference Range | Unit */}
-                  <table
-                    style={{
-                      width: "100%",
-                      borderCollapse: "collapse",
-                      fontSize: "13px",
-                    }}
-                  >
-                    <thead>
-                      <tr style={{ backgroundColor: "#3B6255", color: "#fff" }}>
-                        <th style={{ padding: "8px 10px", textAlign: "left", fontWeight: "bold" }}>Test</th>
-                        <th style={{ padding: "8px 10px", textAlign: "left", fontWeight: "bold" }}>Result</th>
-                        <th style={{ padding: "8px 10px", textAlign: "left", fontWeight: "bold" }}>Reference Range</th>
-                        <th style={{ padding: "8px 10px", textAlign: "left", fontWeight: "bold" }}>Unit</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {MULTI_LINE_TESTS.includes(printResult.test_name)
-                        ? printResult.result_value.split("\n").map((line, i) => {
-                            const colonIdx = line.indexOf(":");
-                            if (colonIdx === -1) return null;
-                            const testLabel = line.slice(0, colonIdx).trim();
-                            const rawVal = line.slice(colonIdx + 1).trim();
-                            // Strip trailing unit from value (e.g. "12 g/dL" → value="12", unit="g/dL")
-                            const unitMatch = rawVal.match(/^([\d.]+)\s+([^\s].*)$/) || rawVal.match(/^(.+?)\s+((?:g\/dL|%|fL|pg|x10\^9\/L|IEU\/dL|hpf|mmHg|mEq\/L|mmol\/L|mg\/dL|U\/L|seconds))$/);
-                            const displayVal = unitMatch ? unitMatch[1] : rawVal;
-                            const displayUnit = unitMatch ? unitMatch[2] : "";
-                            const ref = SUBLINE_RANGES[testLabel];
-                            const alert = ALERT_SUBLINE_RANGES[testLabel];
-                            const num = parseFloat(displayVal);
-                            let lineStatus: string | null = null;
-                            if (ref && !isNaN(num)) {
-                              if (alert?.alertLow !== undefined && num < alert.alertLow) lineStatus = "alert-low";
-                              else if (alert?.alertHigh !== undefined && num > alert.alertHigh) lineStatus = "alert-high";
-                              else if (ref.min !== undefined && num < ref.min) lineStatus = "low";
-                              else if (ref.max !== undefined && num > ref.max) lineStatus = "high";
-                            }
-                            const valColor = lineStatus === "alert-high" || lineStatus === "high" ? "#c0392b" : lineStatus === "alert-low" || lineStatus === "low" ? "#2471a3" : "#000";
-                            const arrow = lineStatus === "alert-high" ? "↑↑" : lineStatus === "high" ? "↑" : lineStatus === "alert-low" ? "↓↓" : lineStatus === "low" ? "↓" : "";
-                            return (
-                              <tr key={i} style={{ borderBottom: "1px solid #eee", backgroundColor: i % 2 === 0 ? "#f9f9f9" : "#fff" }}>
-                                <td style={{ padding: "8px 10px" }}>{testLabel}</td>
-                                <td style={{ padding: "8px 10px", fontWeight: "bold", color: valColor }}>{displayVal} {arrow}</td>
-                                <td style={{ padding: "8px 10px", color: "#555" }}>
-                                  {ref ? `${ref.min ?? ""}${ref.min !== undefined && ref.max !== undefined ? " - " : ""}${ref.max ?? ""}` : ""}
-                                </td>
-                                <td style={{ padding: "8px 10px", color: "#555" }}>{displayUnit}</td>
-                              </tr>
-                            );
-                          })
-                        : (
-                          <tr style={{ borderBottom: "1px solid #eee", backgroundColor: "#f9f9f9" }}>
-                            <td style={{ padding: "8px 10px" }}>{printResult.test_name}</td>
-                            <td style={{ padding: "8px 10px", fontWeight: "bold", color: abnormalStatus === "high" || abnormalStatus === "alert-high" ? "#c0392b" : abnormalStatus === "low" || abnormalStatus === "alert-low" ? "#2471a3" : "#3B6255" }}>
-                              {printResult.result_value}
-                              {" "}
-                              {abnormalStatus === "alert-high" ? "↑↑" : abnormalStatus === "high" ? "↑" : abnormalStatus === "alert-low" ? "↓↓" : abnormalStatus === "low" ? "↓" : ""}
-                            </td>
-                            <td style={{ padding: "8px 10px", color: "#555" }}>{printResult.reference_range}</td>
-                            <td style={{ padding: "8px 10px", color: "#555" }}>{printResult.unit}</td>
-                          </tr>
-                        )
-                      }
-                    </tbody>
-                  </table>
-                </div>
-                <div style={{ marginBottom: "30px" }}>
-                  <h3
-                    style={{
-                      fontSize: "14px",
-                      fontWeight: "bold",
-                      marginBottom: "10px",
-                      borderBottom: "1px solid #ccc",
-                      paddingBottom: "5px",
-                    }}
-                  >
-                    BILLING INFORMATION
-                  </h3>
-                  <div style={{ fontSize: "13px" }}>
-                    <div
-                      style={{
-                        padding: "10px",
-                        borderBottom: "1px solid #ddd",
-                        display: "flex",
-                        justifyContent: "space-between",
-                      }}
-                    >
-                      <span style={{ fontWeight: "bold" }}>Test Price:</span>
-                      <span>{price ? `₱${price.toFixed(2)}` : ""}</span>
-                    </div>
-                    <div
-                      style={{
-                        padding: "10px",
-                        borderBottom: "1px solid #ddd",
-                        display: "flex",
-                        justifyContent: "space-between",
-                        fontWeight: "bold",
-                        color: billing?.status === "paid" ? "green" : "orange",
-                      }}
-                    >
-                      <span>Payment Status:</span>
-                      <span>
-                        {billing?.status === "paid" ? "✓ PAID" : "⏳ UNPAID"}
-                      </span>
-                    </div>
-                    {billing?.status === "paid" && billing?.or_number && (
-                      <div
-                        style={{
-                          padding: "10px",
-                          borderBottom: "1px solid #ddd",
-                          display: "flex",
-                          justifyContent: "space-between",
-                        }}
-                      >
-                        <span style={{ fontWeight: "bold" }}>OR Number:</span>
-                        <span style={{ fontFamily: "monospace" }}>
-                          {billing.or_number}
-                        </span>
-                      </div>
-                    )}
-                  </div>
-                </div>
-                <div
-                  style={{
-                    marginTop: "40px",
-                    paddingTop: "20px",
-                    borderTop: "1px solid #ccc",
-                    textAlign: "center",
-                    fontSize: "11px",
-                    color: "#666",
-                  }}
-                >
-                  <p style={{ margin: "5px 0" }}>
-                    This is an official test result from the Laboratory
-                    Information System
-                  </p>
-                  <p style={{ margin: "5px 0" }}>
-                    Report Generated: {new Date().toLocaleString()}
-                  </p>
-                </div>
-              </div>
-            </div>
-          );
-        })()}
     </div>
   );
 }

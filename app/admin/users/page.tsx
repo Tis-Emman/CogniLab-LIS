@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { Plus, Edit2, Trash2, Lock, Shield, Loader, PenLine, AlertTriangle, CheckCircle2, Save, KeyRound, Eye, EyeOff, X } from 'lucide-react';
+import { Plus, Edit2, Trash2, Lock, Shield, Loader, PenLine, AlertTriangle, CheckCircle2, Save, KeyRound, Eye, EyeOff, X, Check, User, XCircle } from 'lucide-react';
 import { fetchUsers, updateUser, logActivity } from '@/lib/database';
 import { roleLabel } from '@/lib/roles';
 import { createStaffAccount, deleteStaffAccount, resetStaffPassword } from '@/lib/adminApi';
@@ -304,19 +304,19 @@ export default function UserManagementPage() {
     <div className="space-y-8">
       {pageError && (
         <div className="bg-red-50 border border-red-200 text-red-700 rounded-lg px-4 py-3 text-sm flex justify-between gap-4">
-          <span>⛔ {pageError}</span>
-          <button onClick={() => setPageError(null)} className="font-bold">✕</button>
+          <span className="inline-flex items-start gap-2"><XCircle className="w-4 h-4 mt-0.5 flex-shrink-0" /><span>{pageError}</span></span>
+          <button onClick={() => setPageError(null)} className="font-bold" aria-label="Dismiss"><X className="w-4 h-4 flex-shrink-0" /></button>
         </div>
       )}
       {notice && (
         <div className="bg-green-50 border border-green-200 text-green-800 rounded-lg px-4 py-3 text-sm flex justify-between gap-4">
-          <span>✓ {notice}</span>
-          <button onClick={() => setNotice(null)} className="font-bold">✕</button>
+          <span className="inline-flex items-start gap-2"><CheckCircle2 className="w-4 h-4 mt-0.5 flex-shrink-0" /><span>{notice}</span></span>
+          <button onClick={() => setNotice(null)} className="font-bold" aria-label="Dismiss"><X className="w-4 h-4 flex-shrink-0" /></button>
         </div>
       )}
       {sigSetupError && (
         <div className="bg-amber-50 border border-amber-200 text-amber-800 rounded-lg px-4 py-3 text-sm">
-          ⚠ {sigSetupError}
+          <AlertTriangle className="w-4 h-4 inline -mt-0.5 mr-1" />{sigSetupError}
         </div>
       )}
 
@@ -333,7 +333,7 @@ export default function UserManagementPage() {
           }}
           className="px-6 py-3 bg-gradient-to-r from-[#3B6255] to-green-900 text-white rounded-lg hover:shadow-lg transition font-semibold flex items-center gap-2"
         >
-          {showForm ? <>✕ Cancel</> : <><Plus className="w-5 h-5" /> Add User</>}
+          {showForm ? <><X className="w-5 h-5" /> Cancel</> : <><Plus className="w-5 h-5" /> Add User</>}
         </button>
       </div>
 
@@ -521,7 +521,7 @@ export default function UserManagementPage() {
                 disabled={submitting}
                 className="flex-1 px-6 py-3 bg-gradient-to-r from-[#3B6255] to-green-900 text-white rounded-lg hover:shadow-lg transition font-semibold disabled:opacity-50"
               >
-                {submitting ? 'Saving...' : editingId ? '✓ Update User' : '✓ Add User'}
+                {submitting ? 'Saving...' : <span className="inline-flex items-center justify-center gap-2"><Check className="w-4 h-4" />{editingId ? 'Update User' : 'Add User'}</span>}
               </button>
               <button
                 type="button"
@@ -704,7 +704,7 @@ export default function UserManagementPage() {
               </button>
               {pathMessage && (
                 <span className={`text-sm font-medium ${pathMessage.ok ? 'text-green-700' : 'text-red-700'}`}>
-                  {pathMessage.ok ? '✓ ' : '⛔ '}{pathMessage.text}
+                  <span className="inline-flex items-center gap-1">{pathMessage.ok ? <CheckCircle2 className="w-4 h-4" /> : <XCircle className="w-4 h-4" />}{pathMessage.text}</span>
                 </span>
               )}
             </div>

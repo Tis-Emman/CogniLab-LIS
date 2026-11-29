@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useRef, useEffect } from "react";
-import { Eye, Printer, FlaskConical, CheckSquare, Square, Save, FileDown } from "lucide-react";
+import { Eye, Printer, FlaskConical, CheckSquare, Square, Save, FileDown, AlertTriangle, Check, CheckCircle2, Circle, ClipboardList, Clock, Info, Lock, X, XCircle } from "lucide-react";
 import { useReactToPrint } from "react-to-print";
 import { fetchTestResults, fetchPatients, fetchBilling, releaseTestResults } from "@/lib/database";
 import { fetchPathologist, fetchSignatureImages } from "@/lib/signatures";
@@ -302,6 +302,23 @@ export default function PrintReportPage() {
     loadReportData();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Opened from Test Results ("Open in Reports"): pre-select that patient once
+  const preselectDone = useRef(false);
+  useEffect(() => {
+    if (preselectDone.current || patients.length === 0 || typeof window === "undefined") return;
+    preselectDone.current = true;
+    const params = new URLSearchParams(window.location.search);
+    const wantedId = params.get("patient") || "";
+    const wantedName = (params.get("name") || "").trim();
+    const p = (wantedId && patients.find((x) => x.id === wantedId))
+      || (wantedName && patients.find((x) => nameMatchesPatient(wantedName, x)));
+    if (p) {
+      setSelectedPatientId(p.id);
+      setPatientSearch(`${p.first_name} ${p.last_name}`);
+      setShowPatientDropdown(false);
+    }
+  }, [patients]);
 
   // Fresh data every time a patient is selected
   useEffect(() => {
@@ -705,7 +722,7 @@ export default function PrintReportPage() {
                             >
                               <div className="flex items-center justify-between">
                                 <span className="font-semibold text-gray-800 text-sm">{p.first_name} {p.last_name}</span>
-                                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-green-100 text-green-700">✓ QC Passed</span>
+                                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-green-100 text-green-700"><span className="inline-flex items-center gap-1"><Check className="w-3 h-3" />QC Passed</span></span>
                               </div>
                               <span className="text-gray-400 text-xs">{p.patient_id_no}</span>
                             </div>
@@ -724,7 +741,7 @@ export default function PrintReportPage() {
                                     <div className="flex items-center justify-between">
                                       <span className="font-semibold text-gray-500 text-sm">{p.first_name} {p.last_name}</span>
                                       <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${status === "failed" ? "bg-red-100 text-red-600" : status === "pending" ? "bg-yellow-100 text-yellow-600" : "bg-gray-100 text-gray-500"}`}>
-                                        {status === "failed" ? "✕ QC Failed" : status === "pending" ? "⏳ QC Pending" : "No Results"}
+                                        {status === "failed" ? <span className="inline-flex items-center gap-1"><X className="w-3 h-3" />QC Failed</span> : status === "pending" ? <span className="inline-flex items-center gap-1"><Clock className="w-3 h-3" />QC Pending</span> : "No Results"}
                                       </span>
                                     </div>
                                     <span className="text-gray-400 text-xs">{p.patient_id_no}</span>
@@ -747,12 +764,12 @@ export default function PrintReportPage() {
                 <div className="mt-3 rounded-lg border border-gray-200 bg-gray-50 p-3 text-xs space-y-2">
                   <p className="font-bold text-gray-700 uppercase tracking-wide">Release checklist</p>
                   {selectedProgress.total === 0 ? (
-                    <p className="text-gray-500">ℹ️ No test results have been encoded for this patient yet.</p>
+                    <p className="text-gray-500 inline-flex items-center gap-1"><Info className="w-3.5 h-3.5" />No test results have been encoded for this patient yet.</p>
                   ) : (
                     <ol className="space-y-1.5">
-                      <li className="text-green-700">✓ 1. Results encoded ({selectedProgress.total})</li>
+                      <li className="text-green-700 flex items-center gap-1"><Check className="w-3.5 h-3.5" />1. Results encoded ({selectedProgress.total})</li>
                       <li className={selectedProgress.waiting.length || selectedProgress.returned.length ? "text-yellow-700" : "text-green-700"}>
-                        {selectedProgress.waiting.length || selectedProgress.returned.length ? "⏳" : "✓"} 2. Verified by a Senior MedTech
+                        {selectedProgress.waiting.length || selectedProgress.returned.length ? <Clock className="w-3.5 h-3.5 inline -mt-0.5 mr-1" /> : <Check className="w-3.5 h-3.5 inline -mt-0.5 mr-1" />}2. Verified by a Senior MedTech
                         {selectedProgress.waiting.length > 0 && (
                           <span className="block ml-5 text-yellow-700">
                             {selectedProgress.waiting.length} waiting in Quality Checking: {selectedProgress.waiting.map((r) => r.test_name).join(", ")}
@@ -760,15 +777,15 @@ export default function PrintReportPage() {
                         )}
                         {selectedProgress.returned.map((r) => (
                           <span key={r.id} className="block ml-5 text-red-700">
-                            ⛔ {r.test_name} returned for correction{r.qc ? ` by ${r.qc.checked_by}` : ""}{r.qc?.comments ? `: “${r.qc.comments}”` : ""} — fix it in Test Results
+                            <XCircle className="w-3.5 h-3.5 inline -mt-0.5 mr-1" />{r.test_name} returned for correction{r.qc ? ` by ${r.qc.checked_by}` : ""}{r.qc?.comments ? `: “${r.qc.comments}”` : ""} — fix it in Test Results
                           </span>
                         ))}
                       </li>
                       <li className={hasUnpaid ? "text-red-700" : "text-green-700"}>
-                        {hasUnpaid ? "⛔" : "✓"} 3. Paid {hasUnpaid ? "— see unpaid tests below" : ""}
+                        {hasUnpaid ? <XCircle className="w-3.5 h-3.5 inline -mt-0.5 mr-1" /> : <Check className="w-3.5 h-3.5 inline -mt-0.5 mr-1" />}3. Paid {hasUnpaid ? "— see unpaid tests below" : ""}
                       </li>
                       <li className={selectedProgress.approved.length ? "text-green-700" : "text-gray-500"}>
-                        {selectedProgress.approved.length ? "✓" : "•"} 4. Ready to release: {selectedProgress.approved.length} result(s)
+                        {selectedProgress.approved.length ? <Check className="w-3.5 h-3.5 inline -mt-0.5 mr-1" /> : <Circle className="w-2 h-2 inline -mt-0.5 mr-1.5 ml-0.5 fill-current" />}4. Ready to release: {selectedProgress.approved.length} result(s)
                         {selectedProgress.released.length > 0 && <span className="text-gray-500"> · {selectedProgress.released.length} already released</span>}
                         <span className="block ml-5 text-gray-500">
                           Only ticked results are released. The request is completed once every requested test is released.
@@ -854,7 +871,7 @@ export default function PrintReportPage() {
               disabled={!selectedPatientId || selectedQCStatus !== "eligible" || selectedResultIds.size === 0 || hasUnpaid}
               className="w-full px-8 py-4 bg-gradient-to-r from-emerald-500 to-emerald-600 text-white rounded-xl hover:shadow-2xl hover:scale-105 transition-all duration-200 font-bold text-lg flex items-center justify-center gap-3 border border-emerald-400 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100 disabled:hover:shadow-none"
             >
-              {showPreview ? "✕ Close Preview" : <><Eye className="w-6 h-6" /> Preview Report</>}
+              {showPreview ? <><X className="w-6 h-6" /> Close Preview</> : <><Eye className="w-6 h-6" /> Preview Report</>}
             </button>
 
             {selectedPatientId && selectedQCStatus === "eligible" && selectedResultIds.size === 0 && (
@@ -865,7 +882,7 @@ export default function PrintReportPage() {
 
             {selectedPatientId && selectedQCStatus === "eligible" && selectedResultIds.size > 0 && hasUnpaid && (
               <div className="bg-red-50 border border-red-200 rounded-lg px-4 py-3 -mt-3">
-                <p className="text-xs font-bold text-red-700 mb-1">⛔ Cannot generate report — unpaid balance</p>
+                <p className="text-xs font-bold text-red-700 mb-1 flex items-center gap-1"><XCircle className="w-3.5 h-3.5" />Cannot generate report — unpaid balance</p>
                 <p className="text-xs text-red-600 mb-1">The following selected test(s) are not yet paid:</p>
                 <ul className="text-xs text-red-600 list-disc list-inside space-y-0.5">
                   {selectedUnpaidTests.map((r: any) => (
@@ -887,7 +904,7 @@ export default function PrintReportPage() {
                 {signedRelease ? (
                   /* Released: the signatures saved at Save & Release (never change) */
                   <div className="rounded-lg border border-green-200 bg-green-50 p-3 space-y-2">
-                    <p className="text-xs font-bold text-green-800">✓ Signed {signedAt}{signedRelease.released_by ? ` · released by ${signedRelease.released_by}` : ""}</p>
+                    <p className="text-xs font-bold text-green-800 flex items-center gap-1"><CheckCircle2 className="w-3.5 h-3.5 flex-shrink-0" />Signed {signedAt}{signedRelease.released_by ? ` · released by ${signedRelease.released_by}` : ""}</p>
                     {([["Medical Technologist (Encoder)", reportEncoder], ["Medical Technologist (Quality Check)", reportQc], ["Pathologist", reportPathologist]] as const).map(([label, m]) => (
                       <div key={label}>
                         <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide">{label}</p>
@@ -968,7 +985,7 @@ export default function PrintReportPage() {
 
                 {!isSenior && (
                   <p className="text-xs text-center text-amber-700 font-medium bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
-                    🔒 Only a Senior MedTech can save, release, and print reports. You can preview this report;
+                    <Lock className="w-3.5 h-3.5 inline -mt-0.5 mr-1" />Only a Senior MedTech can save, release, and print reports. You can preview this report;
                     ask a Senior MedTech (e.g. Ryza or Xavier) to release it.
                   </p>
                 )}
@@ -980,13 +997,13 @@ export default function PrintReportPage() {
                 )}
                 {[medtech1, medtech2, pathologist].filter((m) => m && !hasSignature(m)).map((m) => (
                   <p key={m!.id} className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
-                    ⚠ {m!.displayName} has no signature uploaded; the report will show &quot;Signature pending&quot;. Ask the administrator to upload it in Admin → Users.
+                    <AlertTriangle className="w-3.5 h-3.5 inline -mt-0.5 mr-1" />{m!.displayName} has no signature uploaded; the report will show &quot;Signature pending&quot;. Ask the administrator to upload it in Admin → Users.
                   </p>
                 ))}
                 </>)}
                 {signedRelease && !isSenior && (
                   <p className="text-xs text-center text-amber-700 font-medium bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
-                    🔒 Only a Senior MedTech can print or save this report as PDF.
+                    <Lock className="w-3.5 h-3.5 inline -mt-0.5 mr-1" />Only a Senior MedTech can print or save this report as PDF.
                   </p>
                 )}
 
@@ -995,7 +1012,7 @@ export default function PrintReportPage() {
                   <p className="text-xs font-bold text-gray-500 uppercase tracking-wide">Step 1 · Save &amp; Release</p>
                   {allSelectedReleased ? (
                     <div className="rounded-lg border border-green-200 bg-green-50 px-3 py-2 text-xs text-green-800 font-medium">
-                      ✓ Saved and released{previewReport?.dateReleased ? ` on ${previewReport.dateReleased}` : ""}. The requesting doctor can see these results.
+                      <CheckCircle2 className="w-3.5 h-3.5 inline -mt-0.5 mr-1" />Saved and released{previewReport?.dateReleased ? ` on ${previewReport.dateReleased}` : ""}. The requesting doctor can see these results.
                     </div>
                   ) : confirmingRelease ? (
                     <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 space-y-2">
@@ -1036,7 +1053,7 @@ export default function PrintReportPage() {
                   )}
                   {releaseMessage && (
                     <p className={`text-xs font-medium rounded-lg px-3 py-2 border ${releaseMessage.kind === "success" ? "text-green-800 bg-green-50 border-green-200" : "text-red-700 bg-red-50 border-red-200"}`}>
-                      {releaseMessage.kind === "success" ? "✓ " : "⛔ "}{releaseMessage.text}
+                      {releaseMessage.kind === "success" ? <CheckCircle2 className="w-3.5 h-3.5 inline -mt-0.5 mr-1" /> : <XCircle className="w-3.5 h-3.5 inline -mt-0.5 mr-1" />}{releaseMessage.text}
                     </p>
                   )}
                 </div>
@@ -1090,7 +1107,7 @@ export default function PrintReportPage() {
       {/* Info Panel */}
       {!showPreview && (
         <div className="bg-[#CBDED3] border-l-4 border-[#3B6255] p-6 rounded-lg" style={{ animation: "fadeInSlideUp 0.6s ease-out 0.4s both" }}>
-          <h3 className="font-semibold text-[#3B6255] mb-2">📋 Report Features</h3>
+          <h3 className="font-semibold text-[#3B6255] mb-2 flex items-center gap-2"><ClipboardList className="w-4 h-4" />Report Features</h3>
           <ul className="text-sm text-[#3B6255] space-y-1 list-disc list-inside">
             <li>Select a patient → choose which specific results to include in the release</li>
             <li>Only Approved or Released results are available for selection</li>

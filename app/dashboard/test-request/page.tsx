@@ -17,6 +17,7 @@ import {
   FlaskConical,
   Check,
   Trash2,
+  X,
 } from "lucide-react";
 import { fetchPatients, addBilling, getTestPrice } from "@/lib/database";
 import { supabase } from "@/lib/supabaseClient";
@@ -763,7 +764,7 @@ export default function TestRequestPage() {
           {/* Validation message */}
           {submitError && (
             <p className="text-sm text-red-600 mb-4 bg-red-50 px-4 py-2 rounded-lg border border-red-200">
-              ✕ {submitError}
+              <span className="inline-flex items-start gap-2"><XCircle className="w-4 h-4 mt-0.5 flex-shrink-0" /><span>{submitError}</span></span>
             </p>
           )}
           {(!selectedPatient ||
@@ -851,7 +852,7 @@ export default function TestRequestPage() {
       {rowError && (
         <div className="bg-red-50 border border-red-200 text-red-700 rounded-lg px-4 py-3 text-sm flex justify-between gap-4">
           <span>{rowError}</span>
-          <button onClick={() => setRowError(null)} className="font-bold">✕</button>
+          <button onClick={() => setRowError(null)} className="font-bold" aria-label="Dismiss"><X className="w-4 h-4 flex-shrink-0" /></button>
         </div>
       )}
 
@@ -1052,7 +1053,7 @@ export default function TestRequestPage() {
       {/* ── Workflow Note ─────────────────────────────────────────────────── */}
       <div className="bg-[#CBDED3] border-l-4 border-[#3B6255] p-6 rounded-lg">
         <h3 className="font-semibold text-[#3B6255] mb-2">
-          📋 Workflow Reminder
+          <span className="inline-flex items-center gap-2"><ClipboardList className="w-4 h-4 flex-shrink-0" />Workflow Reminder</span>
         </h3>
         <ul className="text-sm text-[#3B6255] space-y-1 list-disc list-inside">
           <li>

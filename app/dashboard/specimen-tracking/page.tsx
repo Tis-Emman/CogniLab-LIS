@@ -20,6 +20,8 @@ import {
   X,
   Edit2,
   AlertCircle,
+  Check,
+  XCircle,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabaseClient";
@@ -320,7 +322,7 @@ function SpecimenTimeline({
                       Active
                     </span>
                   )}
-                  {isDone && <span className="text-[10px] font-semibold text-[#3B6255] opacity-60">✓ Done</span>}
+                  {isDone && <span className="text-[10px] font-semibold text-[#3B6255] opacity-60 inline-flex items-center gap-0.5"><Check className="w-3 h-3" />Done</span>}
                 </div>
                 <p className="text-xs mt-0.5" style={{ color: isCurrent ? step.color + "99" : "#CBD5E1" }}>
                   {step.sublabel}
@@ -419,7 +421,7 @@ function TestResultForm({
     const byId = !!(specimen.patient_id && p.id === specimen.patient_id);
     const byName = fullName === target || altName === target;
     if (byId || byName) {
-      console.debug("[SpecimenTracking] ✅ Patient MATCHED:", { byId, byName, patient: JSON.stringify(p) });
+      console.debug("[SpecimenTracking] Patient MATCHED:", { byId, byName, patient: JSON.stringify(p) });
     }
     return byId || byName;
   });
@@ -428,7 +430,7 @@ function TestResultForm({
   useEffect(() => {
     if (patients.length > 0 && !selectedPatient) {
       console.warn(
-        "[SpecimenTracking] ❌ No patient match for:",
+        "[SpecimenTracking] No patient match for:",
         JSON.stringify(specimen.patient_name),
         "| patient_id:", specimen.patient_id,
         "| Available:",
@@ -1013,7 +1015,7 @@ function TestResultForm({
           )}
 
           {errors.general && (
-            <div className="bg-red-50 border border-red-200 text-red-700 rounded-lg px-3 py-2 text-sm">⛔ {errors.general}</div>
+            <div className="bg-red-50 border border-red-200 text-red-700 rounded-lg px-3 py-2 text-sm"><span className="inline-flex items-start gap-2"><XCircle className="w-4 h-4 mt-0.5 flex-shrink-0" /><span>{errors.general}</span></span></div>
           )}
 
           {/* Actions */}
@@ -1209,7 +1211,7 @@ export default function SpecimenTrackingPage() {
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
             <input type="text" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search patient, test, or section…"
               className="w-full pl-9 pr-8 py-2 border border-gray-200 rounded-lg text-sm text-gray-700 bg-gray-50 focus:bg-white focus:ring-2 focus:ring-[#3B6255] focus:border-transparent outline-none transition" />
-            {search && <button onClick={() => setSearch("")} className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-gray-400 hover:text-gray-600">✕</button>}
+            {search && <button onClick={() => setSearch("")} className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-gray-400 hover:text-gray-600" aria-label="Clear search"><X className="w-4 h-4" /></button>}
           </div>
           <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}
             className="px-3 py-2 border border-gray-200 rounded-lg text-sm text-gray-700 bg-gray-50 focus:bg-white focus:ring-2 focus:ring-[#3B6255] focus:border-transparent outline-none transition">
@@ -1373,7 +1375,7 @@ export default function SpecimenTrackingPage() {
 
       {/* ── Footer note ──────────────────────────────────────────────────────── */}
       <div className="bg-[#CBDED3] border-l-4 border-[#3B6255] p-5 rounded-xl">
-        <h3 className="font-bold text-[#3B6255] text-sm mb-1.5">🧪 Specimen Tracking Notes</h3>
+        <h3 className="font-bold text-[#3B6255] text-sm mb-1.5 flex items-center gap-2"><FlaskConical className="w-4 h-4" />Specimen Tracking Notes</h3>
         <ul className="text-sm text-[#3B6255] space-y-1 list-disc list-inside opacity-80">
           <li>Only patients with <strong>paid</strong> billing records appear here</li>
           <li>Pipeline: Pending Accession → Collection In-Progress → Sample Collected → Sample Received → Analytical → Test Complete</li>

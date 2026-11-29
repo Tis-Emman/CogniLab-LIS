@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { CheckCircle, Clock, TrendingUp, AlertCircle, Download, FileText, Banknote, Trash2, Undo2, Receipt, X } from 'lucide-react';
+import { CheckCircle, Clock, TrendingUp, AlertCircle, Download, FileText, Banknote, Trash2, Undo2, Receipt, X, XCircle } from 'lucide-react';
 import { fetchBilling, updateBillingStatus, deleteBilling, logActivity } from '@/lib/database';
 import { useAuth } from '@/lib/authContext';
 import { supabase } from '@/lib/supabaseClient';
@@ -45,6 +45,143 @@ export default function BillingPage() {
   }, [toast]);
 
   const peso = (n: number) => `₱${Number(n || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+  // ── Export CSV / Generate Report (same search + status filter as the table) ──
+  const matchesFilters = (billing: BillingRecord) => {
+    if (searchTerm) {
+      const q = searchTerm.toLowerCase();
+      const pName = (billing.patient_name || billing.patientName || '').toLowerCase();
+      const tName = (billing.test_name || billing.testName || '').toLowerCase();
+      if (!pName.includes(q) && !tName.includes(q)) return false;
+    }
+    if (paymentFilter !== 'all') {
+      const status = billing.status || billing.paymentStatus;
+      if (paymentFilter === 'paid' && status !== 'paid') return false;
+      if (paymentFilter === 'unpaid' && status === 'paid') return false;
+    }
+    return true;
+  };
+  const visibleBillings = billings.filter(matchesFilters);
+
+  // date_paid is stored in UTC without a time zone; show it in Philippine time
+  const phDateTime = (ts?: string | null) => {
+    if (!ts) return '';
+    const d = new Date(/[zZ]|[+-]\d\d:?\d\d$/.test(ts) ? ts : ts.replace(' ', 'T') + 'Z');
+    return isNaN(d.getTime())
+      ? ''
+      : d.toLocaleString('en-PH', { timeZone: 'Asia/Manila', year: 'numeric', month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit' });
+  };
+  const rowOf = (b: BillingRecord) => {
+    const paid = (b.status || b.paymentStatus) === 'paid';
+    return {
+      patient: b.patient_name || b.patientName || '',
+      test: b.test_name || b.testName || '',
+      section: b.section || '',
+      amount: Number(b.amount) || 0,
+      status: paid ? 'Paid' : 'Unpaid',
+      or: paid ? (b.or_number || b.orNumber || '') : '',
+      datePaid: paid ? phDateTime(b.date_paid || b.datePaid) : '',
+      dateCreated: b.date_created || b.dateCreated || '',
+    };
+  };
+  const filterLabel = () =>
+    [paymentFilter === 'all' ? 'All statuses' : paymentFilter === 'paid' ? 'Paid only' : 'Unpaid only', searchTerm ? `search "${searchTerm}"` : '']
+      .filter(Boolean)
+      .join(', ');
+  const todayPH = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' }); // YYYY-MM-DD
+
+  const logExport = (what: string, count: number) =>
+    logActivity({
+      user_id: user?.id,
+      user_name: user?.full_name || 'Unknown User',
+      encryption_key: user?.encryption_key || '',
+      action: 'download',
+      resource: 'Billing',
+      resource_type: 'Billing Report',
+      description: `${what} of ${count} billing record(s) (${filterLabel()})`,
+    }).catch(() => {});
+
+  const exportCsv = () => {
+    const rows = visibleBillings.map(rowOf);
+    if (rows.length === 0) {
+      setBillingError('There are no billing records to export with the current filters.');
+      return;
+    }
+    const cell = (v: string | number) => {
+      const t = String(v ?? '');
+      return /[",\n\r]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
+    };
+    const header = ['Patient', 'Test', 'Section', 'Amount (PHP)', 'Status', 'OR Number', 'Date Paid', 'Date Created'];
+    const lines = [header, ...rows.map((r) => [r.patient, r.test, r.section, r.amount.toFixed(2), r.status, r.or, r.datePaid, r.dateCreated])]
+      .map((cols) => cols.map(cell).join(','));
+    // BOM so Excel shows names with ñ and other accents correctly
+    const blob = new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `billing_${todayPH()}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setToast(`Exported ${rows.length} billing record(s) to CSV`);
+    logExport('Exported a CSV', rows.length);
+  };
+
+  const generateReport = () => {
+    const rows = visibleBillings.map(rowOf);
+    if (rows.length === 0) {
+      setBillingError('There are no billing records to include with the current filters.');
+      return;
+    }
+    const win = window.open('', '_blank');
+    if (!win) {
+      setBillingError('The report window was blocked. Allow pop-ups for this site and try again.');
+      return;
+    }
+    const esc = (v: string | number) =>
+      String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string));
+    const money = (n: number) => '&#8369;' + n.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const paidRows = rows.filter((r) => r.status === 'Paid');
+    const paidTotal = paidRows.reduce((sum, r) => sum + r.amount, 0);
+    const unpaidTotal = rows.filter((r) => r.status !== 'Paid').reduce((sum, r) => sum + r.amount, 0);
+    const generated = new Date().toLocaleString('en-PH', { timeZone: 'Asia/Manila', dateStyle: 'long', timeStyle: 'short' });
+    const body = rows
+      .map((r) => `<tr>
+        <td>${esc(r.patient)}</td><td>${esc(r.test)}</td><td>${esc(r.section)}</td>
+        <td class="num">${money(r.amount)}</td>
+        <td class="${r.status === 'Paid' ? 'paid' : 'unpaid'}">${r.status}</td>
+        <td>${esc(r.or)}</td><td>${esc(r.datePaid)}</td><td>${esc(r.dateCreated)}</td></tr>`)
+      .join('');
+    win.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Billing Report - ${esc(todayPH())}</title>
+<style>
+  body{font-family:Arial,sans-serif;padding:32px;color:#111}
+  h1{margin:0;font-size:22px;color:#3B6255} .sub{color:#555;font-size:12px;margin-top:4px}
+  .summary{display:flex;gap:16px;margin:20px 0;flex-wrap:wrap}
+  .box{border:1px solid #ddd;border-radius:6px;padding:10px 14px;min-width:150px;font-size:12px;color:#555}
+  .box b{display:block;font-size:18px;margin-top:2px;color:#111}
+  table{width:100%;border-collapse:collapse;font-size:12px}
+  th{background:#3B6255;color:#fff;text-align:left;padding:8px 10px}
+  td{padding:7px 10px;border-bottom:1px solid #eee} tr:nth-child(even) td{background:#f8f8f8}
+  .num{text-align:right;white-space:nowrap} .paid{color:#15803d;font-weight:bold} .unpaid{color:#b45309;font-weight:bold}
+  .actions{margin-bottom:16px} button{padding:8px 16px;background:#3B6255;color:#fff;border:0;border-radius:6px;cursor:pointer;font-weight:bold}
+  @media print{.actions{display:none} body{padding:0} th{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
+</style></head><body>
+<div class="actions"><button onclick="window.print()">Print / Save as PDF</button></div>
+<h1>CogniLab &middot; KRRAX-JAM Inc &mdash; Billing Report</h1>
+<div class="sub">Generated ${esc(generated)} by ${esc(user?.full_name || 'Unknown User')} &middot; Filter: ${esc(filterLabel())}</div>
+<div class="summary">
+  <div class="box">Records<b>${rows.length}</b></div>
+  <div class="box">Collected (${paidRows.length} paid)<b>${money(paidTotal)}</b></div>
+  <div class="box">Outstanding (${rows.length - paidRows.length} unpaid)<b>${money(unpaidTotal)}</b></div>
+</div>
+<table><thead><tr><th>Patient</th><th>Test</th><th>Section</th><th class="num">Amount</th><th>Status</th><th>OR No.</th><th>Date Paid</th><th>Date Created</th></tr></thead>
+<tbody>${body}</tbody></table>
+</body></html>`);
+    win.document.close();
+    win.focus();
+    logExport('Generated a report', rows.length);
+  };
 
   // Records the payment from the dialog, then confirms it with a toast
   const confirmPayment = async () => {
@@ -95,29 +232,6 @@ export default function BillingPage() {
       }
     `;
     document.head.appendChild(style);
-    const handleGenerateReport = () => {
-    const filtered = billings.filter((billing) => {
-      if (paymentFilter !== 'all') {
-        const status = billing.status || billing.paymentStatus;
-        if (paymentFilter === 'paid' && status !== 'paid') return false;
-        if (paymentFilter === 'unpaid' && status === 'paid') return false;
-      }
-      if (searchTerm) {
-        const s = searchTerm.toLowerCase();
-        const pName = (billing.patient_name || billing.patientName || '').toLowerCase();
-        const tName = (billing.test_name || billing.testName || '').toLowerCase();
-        if (!pName.includes(s) && !tName.includes(s)) return false;
-      }
-      return true;
-    });
-    const paidTotal = filtered.filter(b => (b.status || b.paymentStatus) === 'paid').reduce((sum, b) => sum + b.amount, 0);
-    const unpaidTotal = filtered.filter(b => (b.status || b.paymentStatus) !== 'paid').reduce((sum, b) => sum + b.amount, 0);
-    const rows = filtered.map(b => `<tr style="border-bottom:1px solid #eee"><td style="padding:8px 12px">${b.patient_name || b.patientName || ''}</td><td style="padding:8px 12px">${b.test_name || b.testName || ''}</td><td style="padding:8px 12px">₱${b.amount.toFixed(2)}</td><td style="padding:8px 12px;color:${(b.status||b.paymentStatus)==='paid'?'green':'orange'};font-weight:bold">${(b.status||b.paymentStatus)==='paid'?'✓ Paid':'⏳ Unpaid'}</td></tr>`).join('');
-    const win = window.open('','_blank');
-    if (!win) return;
-    win.document.write(`<!DOCTYPE html><html><head><title>Billing Report</title><style>body{font-family:Arial,sans-serif;padding:40px;color:#000}table{width:100%;border-collapse:collapse;font-size:13px;margin-top:20px}th{background:#3B6255;color:white;padding:10px 12px;text-align:left}tr:nth-child(even){background:#f9f9f9}.summary{margin-top:24px;padding-top:16px;border-top:2px solid #3B6255;font-size:13px;display:flex;gap:40px}</style></head><body><div style="text-align:center;border-bottom:2px solid #3B6255;padding-bottom:16px;margin-bottom:20px"><h1 style="margin:0 0 4px 0">Billing Report</h1><p style="margin:0;font-size:12px;color:#666">Generated: ${new Date().toLocaleString()}</p></div><table><thead><tr><th>Patient Name</th><th>Test Name</th><th>Amount</th><th>Status</th></tr></thead><tbody>${rows}</tbody></table><div class="summary"><div><b>Total Records:</b> ${filtered.length}</div><div style="color:green"><b>Total Paid:</b> ₱${paidTotal.toFixed(2)}</div><div style="color:orange"><b>Total Unpaid:</b> ₱${unpaidTotal.toFixed(2)}</div></div><script>window.onload=()=>window.print()<\/script></body></html>`);
-    win.document.close();
-  };
 
   return () => {
       document.head.removeChild(style);
@@ -242,8 +356,8 @@ export default function BillingPage() {
     }}>
       {billingError && (
         <div className="bg-red-50 border border-red-200 text-red-700 rounded-lg px-4 py-3 text-sm flex justify-between gap-4">
-          <span>⛔ {billingError}</span>
-          <button onClick={() => setBillingError(null)} className="font-bold">✕</button>
+          <span className="inline-flex items-start gap-2"><XCircle className="w-4 h-4 mt-0.5 flex-shrink-0" /><span>{billingError}</span></span>
+          <button onClick={() => setBillingError(null)} className="font-bold" aria-label="Dismiss"><X className="w-4 h-4 flex-shrink-0" /></button>
         </div>
       )}
       {/* Header */}
@@ -343,7 +457,7 @@ export default function BillingPage() {
                     onClick={() => setSearchTerm('')}
                     className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
                   >
-                    ✕
+                    <X className="w-4 h-4" />
                   </button>
                 )}
               </div>
@@ -357,11 +471,21 @@ export default function BillingPage() {
                 <option value="unpaid">Unpaid</option>
               </select>
               <div className="flex gap-2">
-                <button className="px-4 py-2 text-sm font-semibold text-gray-700 bg-gray-100 hover:bg-gray-200 rounded-lg transition flex items-center gap-2">
+                <button
+                  onClick={exportCsv}
+                  disabled={visibleBillings.length === 0}
+                  title="Download the records shown below as a CSV file (opens in Excel)"
+                  className="px-4 py-2 text-sm font-semibold text-gray-700 bg-gray-100 hover:bg-gray-200 rounded-lg transition flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+                >
                   <Download className="w-4 h-4" />
                   Export CSV
                 </button>
-                <button className="px-4 py-2 text-sm font-semibold text-white bg-[#3B6255] hover:bg-[#5A7669] rounded-lg transition flex items-center gap-2">
+                <button
+                  onClick={generateReport}
+                  disabled={visibleBillings.length === 0}
+                  title="Open a printable report of the records shown below"
+                  className="px-4 py-2 text-sm font-semibold text-white bg-[#3B6255] hover:bg-[#5A7669] rounded-lg transition flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+                >
                   <FileText className="w-4 h-4" />
                   Generate Report
                 </button>

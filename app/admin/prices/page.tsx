@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { Loader, Save, Search, AlertCircle, CheckCircle2, X } from 'lucide-react';
+import { Loader, Save, Search, AlertCircle, CheckCircle2, X, AlertTriangle } from 'lucide-react';
 import { useAuth } from '@/lib/authContext';
 import { logActivity } from '@/lib/database';
 import { REQUEST_SECTIONS, REQUEST_TESTS } from '@/config/testCatalog';
@@ -99,7 +99,7 @@ export default function TestPricesPage() {
 
       {missingCount > 0 && (
         <div className="p-4 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-sm">
-          ⚠️ {missingCount} test(s) have no price yet and can&apos;t be requested.
+          <AlertTriangle className="w-4 h-4 inline -mt-0.5 mr-1" />{missingCount} test(s) have no price yet and can&apos;t be requested.
           <button onClick={() => setOnlyMissing(true)} className="ml-2 font-semibold underline">Show them</button>
         </div>
       )}

@@ -3,7 +3,7 @@
 import { useState, useEffect } from 'react';
 import { useAuth } from '@/lib/authContext';
 import { supabase } from '@/lib/supabaseClient';
-import { User, Mail, Phone, MapPin, Briefcase, Award, Edit2, Save, X, Loader, PenLine } from 'lucide-react';
+import { User, Mail, Phone, MapPin, Briefcase, Award, Edit2, Save, X, Loader, PenLine, CheckCircle2, XCircle } from 'lucide-react';
 import { toPHDate } from '@/lib/dates';
 import { fetchSignatureImages } from '@/lib/signatures';
 
@@ -38,7 +38,7 @@ export default function ProfilePage() {
       ? 'Senior Medical Technologist'
       : 'Junior Medical Technologist',
     department: u?.department || 'General',
-    avatar: '👤',
+    avatar: '',
     credentials: u?.role === 'senior_medtech' ? ['RMT', 'MLS(ASCP)'] : ['RMT'],
     certifications: [],
     joinDate: (u as any)?.join_date || toPHDate(),
@@ -181,7 +181,7 @@ export default function ProfilePage() {
       {/* Save message */}
       {saveMessage && (
         <div className={`px-4 py-3 rounded-lg font-medium text-sm ${saveMessage.type === 'success' ? 'bg-green-100 text-green-800 border border-green-300' : 'bg-red-100 text-red-800 border border-red-300'}`}>
-          {saveMessage.type === 'success' ? '✓ ' : '✕ '}{saveMessage.text}
+          <span className="inline-flex items-center gap-2">{saveMessage.type === 'success' ? <CheckCircle2 className="w-4 h-4" /> : <XCircle className="w-4 h-4" />}{saveMessage.text}</span>
         </div>
       )}
 
@@ -192,7 +192,7 @@ export default function ProfilePage() {
         {/* Profile Header */}
         <div className="flex items-start gap-8 pb-8 border-b border-gray-200">
           <div className="w-24 h-24 bg-gradient-to-br from-[#3B6255] to-green-900 rounded-full flex items-center justify-center text-5xl">
-            {profile.avatar}
+            <User className="w-12 h-12 text-white" />
           </div>
           <div className="flex-1">
             <h2 className="text-3xl font-bold text-gray-800 mb-2">{profile.fullName}</h2>

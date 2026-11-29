@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { Eye, EyeOff, KeyRound, CheckCircle2, AlertCircle, Loader } from 'lucide-react';
+import { Eye, EyeOff, KeyRound, CheckCircle2, AlertCircle, Loader, Check, Circle } from 'lucide-react';
 import { supabase } from '@/lib/supabaseClient';
 import { useAuth } from '@/lib/authContext';
 import { logActivity } from '@/lib/database';
@@ -123,7 +123,7 @@ export default function ChangePasswordForm({ forced = false, onDone }: Props) {
         <ul className="mt-2 grid grid-cols-2 gap-1 text-xs">
           {RULES.map(r => (
             <li key={r.label} className={r.test(next) ? 'text-green-700' : 'text-gray-400'}>
-              {r.test(next) ? '✓' : '•'} {r.label}
+              {r.test(next) ? <Check className="w-3 h-3 inline -mt-0.5 mr-1" /> : <Circle className="w-1.5 h-1.5 inline -mt-0.5 mr-1.5 ml-0.5 fill-current" />}{r.label}
             </li>
           ))}
           {next && current && next === current && (

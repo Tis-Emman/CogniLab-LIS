@@ -3,7 +3,7 @@
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/authContext';
-import { AlertCircle, LogIn, Loader, Eye, EyeOff } from 'lucide-react';
+import { AlertCircle, LogIn, Loader, Eye, EyeOff, Lock } from 'lucide-react';
 import Image from 'next/image';
 import { homePathForRole } from '@/lib/roles';
 
@@ -228,7 +228,7 @@ export default function LoginPage() {
 
           {/* Security Message */}
           <p className="text-xs text-gray-600 text-center mt-8 pt-6 border-t border-gray-200">
-            🔒 This Laboratory Information System uses encrypted authentication to ensure secure access and data protection. © 2026 KRRAX-JAM Inc
+            <Lock className="w-3 h-3 inline -mt-0.5 mr-1" />This Laboratory Information System uses encrypted authentication to ensure secure access and data protection. © 2026 KRRAX-JAM Inc
           </p>
         </div>
       </div>

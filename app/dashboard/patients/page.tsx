@@ -19,6 +19,7 @@ import {
   Pencil,
   Save,
   StickyNote,
+  XCircle,
 } from "lucide-react";
 import {
   fetchPatients,
@@ -662,7 +663,7 @@ export default function PatientsPage() {
   className="px-6 py-3 bg-gradient-to-r from-[#3B6255] to-green-900 text-white rounded-lg hover:shadow-lg transition font-semibold flex items-center gap-2"
 >
   {showForm ? (
-    <>✕ Cancel</>
+    <><X className="w-5 h-5" /> Cancel</>
   ) : (
     <>
       <Plus className="w-5 h-5" />
@@ -1004,7 +1005,7 @@ export default function PatientsPage() {
             </div>
 
             {errors.submit && (
-              <div className="bg-red-50 border border-red-200 text-red-700 rounded-lg px-4 py-3 text-sm">⛔ {errors.submit}</div>
+              <div className="bg-red-50 border border-red-200 text-red-700 rounded-lg px-4 py-3 text-sm"><span className="inline-flex items-start gap-2"><XCircle className="w-4 h-4 mt-0.5 flex-shrink-0" /><span>{errors.submit}</span></span></div>
             )}
 
             {/* Form Actions */}
@@ -1014,7 +1015,7 @@ export default function PatientsPage() {
                 disabled={submitting}
                 className="flex-1 px-6 py-3 bg-gradient-to-r from-[#3B6255] to-green-900 text-white rounded-lg hover:shadow-lg transition font-semibold flex items-center justify-center gap-2 disabled:opacity-50"
               >
-                {submitting ? "Registering..." : "✓ Register Patient"}
+                {submitting ? "Registering..." : <span className="inline-flex items-center justify-center gap-2"><Check className="w-4 h-4" />Register Patient</span>}
               </button>
               <button
                 type="button"
@@ -1066,7 +1067,7 @@ export default function PatientsPage() {
                   onClick={() => setSearchTerm("")}
                   className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
                 >
-                  ✕
+                  <X className="w-4 h-4" />
                 </button>
               )}
             </div>
@@ -1145,7 +1146,7 @@ export default function PatientsPage() {
                         }`}
                       >
                         {patient.demographics_complete
-                          ? "✓ Complete"
+                          ? <span className="inline-flex items-center gap-1"><Check className="w-3 h-3" />Complete</span>
                           : "Incomplete"}
                       </span>
                     </td>
@@ -1224,7 +1225,7 @@ export default function PatientsPage() {
                 }}
                 className="hover:bg-white hover:bg-opacity-20 p-2 rounded-lg transition"
               >
-                ✕
+                <X className="w-4 h-4" />
               </button>
             </div>
 
@@ -1463,7 +1464,7 @@ export default function PatientsPage() {
                                   ? "bg-blue-100 text-blue-700"
                                   : "bg-yellow-100 text-yellow-700"
                               }`}>
-                                {req.status === "completed" ? "✓ Completed" : req.status === "in_progress" ? "In Progress" : "Pending"}
+                                {req.status === "completed" ? <span className="inline-flex items-center gap-1"><Check className="w-3 h-3" />Completed</span> : req.status === "in_progress" ? "In Progress" : "Pending"}
                               </span>
                             </div>
                             <div className="flex flex-wrap gap-1.5 mt-2">
@@ -1521,7 +1522,7 @@ export default function PatientsPage() {
                         }`}
                       >
                         {selectedPatient.demographics_complete
-                          ? "✓ Complete"
+                          ? <span className="inline-flex items-center gap-1"><Check className="w-3 h-3" />Complete</span>
                           : "Incomplete"}
                       </span>
                     </p>
@@ -1595,7 +1596,7 @@ export default function PatientsPage() {
             {/* Modal Footer */}
             {deleteError && (
               <div className="mx-8 mb-4 bg-red-50 border border-red-200 text-red-700 rounded-lg px-4 py-3 text-sm">
-                ⛔ {deleteError}
+                <span className="inline-flex items-start gap-2"><XCircle className="w-4 h-4 mt-0.5 flex-shrink-0" /><span>{deleteError}</span></span>
               </div>
             )}
             <div className="bg-gray-50 border-t border-gray-200 px-8 py-4 rounded-b-lg flex justify-end gap-3">
@@ -1792,7 +1793,7 @@ export default function PatientsPage() {
 
                 {/* Submit error */}
                 {editErrors.submit && (
-                  <p className="text-sm text-red-600 bg-red-50 border border-red-200 px-4 py-2 rounded-lg">✕ {editErrors.submit}</p>
+                  <p className="text-sm text-red-600 bg-red-50 border border-red-200 px-4 py-2 rounded-lg"><span className="inline-flex items-start gap-2"><XCircle className="w-4 h-4 mt-0.5 flex-shrink-0" /><span>{editErrors.submit}</span></span></p>
                 )}
 
                 {/* Actions */}
@@ -1951,7 +1952,7 @@ export default function PatientsPage() {
 
                 {/* Error */}
                 {trError && (
-                  <p className="text-sm text-red-600 bg-red-50 border border-red-200 px-4 py-2 rounded-lg">✕ {trError}</p>
+                  <p className="text-sm text-red-600 bg-red-50 border border-red-200 px-4 py-2 rounded-lg"><span className="inline-flex items-start gap-2"><XCircle className="w-4 h-4 mt-0.5 flex-shrink-0" /><span>{trError}</span></span></p>
                 )}
 
                 {/* Actions */}

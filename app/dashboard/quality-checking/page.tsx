@@ -27,6 +27,8 @@ import {
   MapPin,
   Stethoscope,
   FlaskConical,
+  Eye,
+  Microscope,
 } from "lucide-react";
 import { fetchTestResults, fetchPatients, updateTestResult } from "@/lib/database";
 import { supabase } from "@/lib/supabaseClient";
@@ -806,8 +808,8 @@ export default function QualityCheckingPage() {
     <div className="space-y-8" style={{ animation: "fadeIn 0.5s ease-out" }}>
       {pageError && (
         <div className="bg-red-50 border border-red-200 text-red-700 rounded-lg px-4 py-3 text-sm flex justify-between gap-4">
-          <span>⛔ {pageError}</span>
-          <button onClick={() => setPageError(null)} className="font-bold">✕</button>
+          <span className="inline-flex items-start gap-2"><XCircle className="w-4 h-4 mt-0.5 flex-shrink-0" /><span>{pageError}</span></span>
+          <button onClick={() => setPageError(null)} className="font-bold" aria-label="Dismiss"><X className="w-4 h-4 flex-shrink-0" /></button>
         </div>
       )}
 
@@ -977,7 +979,7 @@ export default function QualityCheckingPage() {
                                   <React.Fragment key={`gh-${r.id}`}>
                                     <tr style={{ background: isCurrent ? "#fefce8" : "transparent" }}>
                                       <td colSpan={4} style={{ paddingLeft: "10px", paddingTop: "6px", paddingBottom: "2px", fontWeight: "bold", fontSize: "9pt", color: isCurrent ? "#92400e" : "#333" }}>
-                                        {isCurrent ? "👁 " : ""}{r.test_name}
+                                        {isCurrent && <Eye className="w-3.5 h-3.5 inline -mt-0.5 mr-1" />}{r.test_name}
                                       </td>
                                     </tr>
                                     {lines.map((line: string, li: number) => {
@@ -999,7 +1001,7 @@ export default function QualityCheckingPage() {
                               return (
                                 <tr key={r.id} style={{ borderBottom: "1px solid #efefef", background: isCurrent ? "#fefce8" : "transparent" }}>
                                   <td style={{ paddingLeft: "10px", paddingTop: "4px", paddingBottom: "4px", color: isCurrent ? "#92400e" : "inherit" }}>
-                                    {isCurrent ? "👁 " : ""}{r.test_name}
+                                    {isCurrent && <Eye className="w-3.5 h-3.5 inline -mt-0.5 mr-1" />}{r.test_name}
                                   </td>
                                   <td style={{ textAlign: "center", fontWeight: (isHigh || isLow) ? "700" : "normal", color: resultColor }}>
                                     {r.result_value}{arrow}
@@ -1018,7 +1020,7 @@ export default function QualityCheckingPage() {
                       <strong>LEGEND:</strong>
                       <span style={{ color: "#dc2626" }}>↑ High</span>
                       <span style={{ color: "#2563eb" }}>↓ Low</span>
-                      <span>👁 Currently reviewing</span>
+                      <span className="inline-flex items-center gap-1"><Eye className="w-3.5 h-3.5" />Currently reviewing</span>
                     </div>
                   </div>
                 );
@@ -1284,7 +1286,7 @@ export default function QualityCheckingPage() {
           {/* Error */}
           {submitError && (
             <p className="text-sm text-red-600 mb-4 bg-red-50 px-4 py-2 rounded-lg border border-red-200">
-              ✕ {submitError}
+              <span className="inline-flex items-start gap-2"><XCircle className="w-4 h-4 mt-0.5 flex-shrink-0" /><span>{submitError}</span></span>
             </p>
           )}
 
@@ -1633,7 +1635,7 @@ export default function QualityCheckingPage() {
       {/* ── Info Note ─────────────────────────────────────────────────────── */}
       <div className="bg-[#CBDED3] border-l-4 border-[#3B6255] p-6 rounded-lg">
         <h3 className="font-semibold text-[#3B6255] mb-2">
-          🔬 Quality Control Reminder
+          <span className="inline-flex items-center gap-2"><Microscope className="w-4 h-4 flex-shrink-0" />Quality Control Reminder</span>
         </h3>
         <ul className="text-sm text-[#3B6255] space-y-1 list-disc list-inside">
           <li>QC result is automatically determined by the checklist — any failed item = FAIL overall</li>
@@ -1653,7 +1655,7 @@ export default function QualityCheckingPage() {
               <div className="w-20 h-20 rounded-full bg-red-100 flex items-center justify-center mb-4 ring-8 ring-red-50">
                 <Trash2 className="w-10 h-10 text-red-600" />
               </div>
-              <h3 className="text-2xl font-extrabold text-gray-800 mb-1">⚠️ Attention!</h3>
+              <h3 className="text-2xl font-extrabold text-gray-800 mb-1"><span className="inline-flex items-center gap-2"><AlertTriangle className="w-6 h-6 text-red-600" />Attention!</span></h3>
               <p className="text-sm font-semibold text-red-600 uppercase tracking-widest">This action cannot be undone</p>
             </div>
 
