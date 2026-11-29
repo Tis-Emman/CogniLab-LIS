@@ -4,6 +4,7 @@ import React, { useState, useRef, useEffect } from "react";
 import { Eye, Printer, FlaskConical, CheckSquare, Square, Save, FileDown } from "lucide-react";
 import { useReactToPrint } from "react-to-print";
 import { fetchTestResults, fetchPatients, fetchBilling, releaseTestResults } from "@/lib/database";
+import { fetchPathologist, fetchSignatureImages } from "@/lib/signatures";
 import { useAuth } from "@/lib/authContext";
 import { isSeniorMedtech } from "@/lib/roles";
 import { supabase } from "@/lib/supabaseClient";
@@ -192,6 +193,10 @@ export default function PrintReportPage() {
   const [medtechList, setMedtechList] = useState<Medtech[]>(MEDTECH_LIST);
   const { user } = useAuth();
   const [releasing, setReleasing] = useState(false);
+  // Pathologist from Admin → Users (migration 016); falls back to the built-in one
+  const [pathologist, setPathologist] = useState<Medtech>({ id: "pathologist", ...PATHOLOGIST });
+  // Signed releases (migration 016) of the selected patient's results, by release id
+  const [releases, setReleases] = useState<Record<string, any>>({});
   // Save & Release: inline confirmation step, then a success / error message
   const [confirmingRelease, setConfirmingRelease] = useState(false);
   const [releaseMessage, setReleaseMessage] = useState<{ kind: "success" | "error"; text: string } | null>(null);
@@ -260,6 +265,8 @@ export default function PrintReportPage() {
             }
           }
           setDirectory(map);
+          // Uploaded signatures (migration 016); older ones are files in public/signatures
+          const { images } = await fetchSignatureImages();
           const signatories: Medtech[] = (staff as any[])
             .filter((u) => u.signatory_name && u.role !== "doctor" && u.role !== "admin")
             .map((u) => ({
@@ -267,13 +274,29 @@ export default function PrintReportPage() {
               displayName: u.signatory_name,
               license: u.license_no || "",
               signatureFile: u.signature_file || "",
+              signatureImage: images[u.id] || null,
             }));
           if (signatories.length > 0) setMedtechList(signatories);
         }
       } catch (e) {
         console.warn("[profiles] lookup skipped:", e);
       }
+
+      const { pathologist: p } = await fetchPathologist();
+      setPathologist({ id: "pathologist", displayName: p.name, license: p.license, signatureFile: p.signatureFile || "", signatureImage: p.signatureImage });
   };
+
+  // The signed releases behind the patient's released results
+  useEffect(() => {
+    const ids = [...new Set(patientResults.map((r) => r.release_id).filter(Boolean))] as string[];
+    const missing = ids.filter((id) => !releases[id]);
+    if (missing.length === 0) return;
+    supabase.from("report_releases").select("*").in("id", missing).then(({ data, error }) => {
+      if (error) { console.warn("[report_releases]", error.message); return; }
+      setReleases((prev) => ({ ...prev, ...Object.fromEntries((data || []).map((r: any) => [r.id, r])) }));
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [patientResults]);
 
   useEffect(() => {
     loadReportData();
@@ -433,7 +456,9 @@ export default function PrintReportPage() {
       // Shown only once every result on the report is released (newest release time)
       dateReleased: (() => {
         if (chosenResults.length === 0 || chosenResults.some((r) => r.status !== "released")) return "";
-        const last = Math.max(...chosenResults.map((r) => new Date(r.updated_at ?? r.created_at ?? 0).getTime()));
+        // The signed release time when known (migration 016), else when the row last changed
+        const last = Math.max(...chosenResults.map((r) =>
+          new Date(releases[r.release_id]?.released_at ?? r.updated_at ?? r.created_at ?? 0).getTime()));
         return last > 0 ? formatDateTime(new Date(last)) : "";
       })(),
     };
@@ -520,7 +545,24 @@ export default function PrintReportPage() {
   const isSenior = isSeniorMedtech(user);
   const signatoriesOk = !!medtech1 && !!medtech2 && medtech1.id !== medtech2.id;
   const canRelease = isSenior && signatoriesOk && !hasUnpaid && selectedQCStatus === "eligible" && unreleasedSelected.length > 0;
-  const canPrint = isSenior && signatoriesOk && allSelectedReleased;
+  // A released report shows the signatures saved at Save & Release (migration 016).
+  // Results released before that have no saved release and use the current details.
+  const signedRelease: any = (() => {
+    if (!allSelectedReleased) return null;
+    const rels = selectedResults.map((r) => (r.release_id ? releases[r.release_id] : null));
+    if (rels.some((x) => !x)) return null;
+    return [...rels].sort((a, b) => String(b.released_at).localeCompare(String(a.released_at)))[0];
+  })();
+  const releaseBatches = new Set(selectedResults.map((r) => r.release_id).filter(Boolean)).size;
+  const fromSnapshot = (sig: any, fallbackId: string): Medtech | null =>
+    sig ? { id: sig.id || fallbackId, displayName: sig.name || "", license: sig.license || "", signatureFile: sig.file || "", signatureImage: sig.image || null } : null;
+  const reportEncoder = signedRelease ? fromSnapshot(signedRelease.signatories?.encoder, "encoder") : medtech1;
+  const reportQc = signedRelease ? fromSnapshot(signedRelease.signatories?.qc, "qc") : medtech2;
+  const reportPathologist = (signedRelease && fromSnapshot(signedRelease.signatories?.pathologist, "pathologist")) || pathologist;
+  const signedAt = signedRelease ? formatDateTime(new Date(signedRelease.released_at)) : null;
+  const hasSignature = (m: Medtech | null) => !!m && !!(m.signatureImage || m.signatureFile);
+
+  const canPrint = isSenior && allSelectedReleased && (signedRelease ? true : signatoriesOk);
 
   const saveAndRelease = async () => {
     if (!canRelease || releasing) return; // Senior MedTech only (also enforced in the database)
@@ -530,7 +572,10 @@ export default function PrintReportPage() {
       `Signatories: encoder ${medtech1?.displayName ?? "—"}${medtech1Manual ? " (picked manually)" : ""}, ` +
       `QC ${medtech2?.displayName ?? "—"}${medtech2Manual ? " (picked manually)" : ""}`;
     const ids = unreleasedSelected.map((r) => r.id);
-    const { released, error } = await releaseTestResults(ids, user, signers);
+    const { released, error } = await releaseTestResults(ids, user, {
+      encoder: { id: medtech1!.id, name: medtech1!.displayName, license: medtech1!.license },
+      qc: { id: medtech2!.id, name: medtech2!.displayName, license: medtech2!.license },
+    }, signers);
     await loadReportData();
     setReleasing(false);
     setConfirmingRelease(false);
@@ -839,11 +884,28 @@ export default function PrintReportPage() {
               <div className="border-t pt-6 space-y-4">
                 <h3 className="font-semibold text-gray-800">Signatories</h3>
 
-                {/* Pathologist — always fixed */}
+                {signedRelease ? (
+                  /* Released: the signatures saved at Save & Release (never change) */
+                  <div className="rounded-lg border border-green-200 bg-green-50 p-3 space-y-2">
+                    <p className="text-xs font-bold text-green-800">✓ Signed {signedAt}{signedRelease.released_by ? ` · released by ${signedRelease.released_by}` : ""}</p>
+                    {([["Medical Technologist (Encoder)", reportEncoder], ["Medical Technologist (Quality Check)", reportQc], ["Pathologist", reportPathologist]] as const).map(([label, m]) => (
+                      <div key={label}>
+                        <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide">{label}</p>
+                        <p className="text-sm font-bold text-gray-800">{m?.displayName || "—"}</p>
+                        <p className="text-xs text-gray-500">{m?.license}{!hasSignature(m) ? " · no signature image" : ""}</p>
+                      </div>
+                    ))}
+                    {releaseBatches > 1 && (
+                      <p className="text-xs text-green-800">These results were released in {releaseBatches} separate releases; the newest one&apos;s signatures are shown.</p>
+                    )}
+                  </div>
+                ) : (<>
+
+                {/* Pathologist — from Admin → Users */}
                 <div className="p-3 rounded-lg bg-gray-50 border border-gray-200">
                   <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1">Pathologist</p>
-                  <p className="text-sm font-bold text-gray-800">{PATHOLOGIST.displayName}</p>
-                  <p className="text-xs text-gray-400">{PATHOLOGIST.license}</p>
+                  <p className="text-sm font-bold text-gray-800">{pathologist.displayName}</p>
+                  <p className="text-xs text-gray-400">{pathologist.license}</p>
                 </div>
 
                 {/* Junior MedTech — auto from test_requests.created_by */}
@@ -915,6 +977,17 @@ export default function PrintReportPage() {
                 )}
                 {medtech1 && medtech2 && medtech1.id === medtech2.id && (
                   <p className="text-xs text-center text-red-600 font-medium">The encoder and the quality checker must be different people.</p>
+                )}
+                {[medtech1, medtech2, pathologist].filter((m) => m && !hasSignature(m)).map((m) => (
+                  <p key={m!.id} className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+                    ⚠ {m!.displayName} has no signature uploaded; the report will show &quot;Signature pending&quot;. Ask the administrator to upload it in Admin → Users.
+                  </p>
+                ))}
+                </>)}
+                {signedRelease && !isSenior && (
+                  <p className="text-xs text-center text-amber-700 font-medium bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+                    🔒 Only a Senior MedTech can print or save this report as PDF.
+                  </p>
                 )}
 
                 {/* ── Step 1: Save & Release ── */}
@@ -1004,8 +1077,10 @@ export default function PrintReportPage() {
             <LabReportDocument
               ref={reportContentRef}
               report={previewReport}
-              encoder={medtech1}
-              qualityChecker={medtech2}
+              encoder={reportEncoder}
+              qualityChecker={reportQc}
+              pathologist={reportPathologist}
+              signedAt={signedAt}
               draft={!allSelectedReleased}
             />
           </div>

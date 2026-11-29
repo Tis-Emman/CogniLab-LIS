@@ -3,8 +3,9 @@
 import { useState, useEffect } from 'react';
 import { useAuth } from '@/lib/authContext';
 import { supabase } from '@/lib/supabaseClient';
-import { User, Mail, Phone, MapPin, Briefcase, Award, Edit2, Save, X, Loader } from 'lucide-react';
+import { User, Mail, Phone, MapPin, Briefcase, Award, Edit2, Save, X, Loader, PenLine } from 'lucide-react';
 import { toPHDate } from '@/lib/dates';
+import { fetchSignatureImages } from '@/lib/signatures';
 
 interface UserProfile {
   id: string;
@@ -47,6 +48,8 @@ export default function ProfilePage() {
   });
 
   const [profile, setProfile] = useState<UserProfile>(() => buildProfile(user));
+  // How this MedTech appears on reports (set by the administrator)
+  const [signatory, setSignatory] = useState<{ name: string; license: string; image: string | null; file: string | null } | null>(null);
   const [editData, setEditData] = useState<UserProfile>(() => buildProfile(user));
 
   // Load persisted fields from Supabase on mount
@@ -68,6 +71,21 @@ export default function ProfilePage() {
     };
 
     loadProfile();
+
+    (async () => {
+      const { data } = await supabase
+        .from('users')
+        .select('signatory_name, license_no, signature_file')
+        .eq('id', user.id)
+        .maybeSingle();
+      const { images } = await fetchSignatureImages([user.id]);
+      setSignatory({
+        name: data?.signatory_name || '',
+        license: data?.license_no || '',
+        image: images[user.id] || null,
+        file: data?.signature_file || null,
+      });
+    })();
   }, [user]);
 
   // Inject animation keyframes
@@ -298,6 +316,35 @@ export default function ProfilePage() {
               </div>
             )}
           </div>
+        </div>
+
+        {/* Report signature (read-only; managed by the administrator) */}
+        <div className="py-8 border-b border-gray-200">
+          <h3 className="text-xl font-bold text-gray-800 mb-2 flex items-center gap-2">
+            <PenLine className="w-5 h-5 text-[#3B6255]" />
+            My Report Signature
+          </h3>
+          <p className="text-sm text-gray-500 mb-6">How you appear on laboratory reports. Only the administrator can change these; ask them if something is wrong.</p>
+          {!signatory ? (
+            <Loader className="w-5 h-5 text-[#3B6255] animate-spin" />
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-center">
+              <div className="h-24 bg-white border border-gray-300 rounded-lg flex items-center justify-center overflow-hidden">
+                {signatory.image || signatory.file ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={signatory.image || `/signatures/${signatory.file}`} alt="My signature" className="max-h-20 max-w-full object-contain" />
+                ) : (
+                  <span className="text-sm text-amber-700 italic">No signature uploaded yet</span>
+                )}
+              </div>
+              <div className="space-y-1">
+                <p className="text-sm text-gray-500">Printed name</p>
+                <p className="font-semibold text-gray-800">{signatory.name || <span className="text-amber-700 italic font-normal">Not set</span>}</p>
+                <p className="text-sm text-gray-500 mt-2">License No.</p>
+                <p className="font-semibold text-gray-800">{signatory.license || <span className="text-amber-700 italic font-normal">Not set</span>}</p>
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Action Buttons */}

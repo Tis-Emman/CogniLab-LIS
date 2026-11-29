@@ -45,3 +45,29 @@ export const SERVICE_AREA = {
   city: 'Baliwag City',
   province: 'Bulacan',
 } as const;
+
+/**
+ * Departments follow the role (also enforced in the database, migration 016):
+ * administrators are always "Administration"; MedTechs and Senior MedTechs work
+ * in one of the lab departments ("General Laboratory" = rotates across sections).
+ */
+export const ADMIN_DEPARTMENT = 'Administration';
+export const LAB_DEPARTMENTS = [
+  'General Laboratory',
+  'Blood Bank',
+  'Hematology',
+  'Clinical Microscopy',
+  'Clinical Chemistry',
+  'Microbiology',
+  'Immunology/Serology',
+  'Histopathology',
+] as const;
+
+/** True when the department is valid for the role (doctors: any specialization). */
+export const isValidDepartment = (role: string, department?: string | null): boolean => {
+  if (role === 'admin') return department === ADMIN_DEPARTMENT;
+  if (role === 'member' || role === 'senior_medtech') {
+    return (LAB_DEPARTMENTS as readonly string[]).includes(department || '');
+  }
+  return true;
+};

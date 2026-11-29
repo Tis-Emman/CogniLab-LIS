@@ -226,18 +226,20 @@ export const addUser = async (user: {
   return data?.[0] || null;
 };
 
+/** Updates a user profile. Throws with the database's reason when it is refused. */
 export const updateUser = async (id: string, user: any) => {
   const { data, error } = await supabase
     .from('users')
     .update(user)
     .eq('id', id)
     .select();
-  
+
   if (error) {
     console.error('Error updating user:', error);
-    return null;
+    throw new Error(error.message);
   }
-  return data?.[0] || null;
+  if (!data || data.length === 0) throw new Error('The user could not be updated. Refresh the page and try again.');
+  return data[0];
 };
 
 export const deleteUser = async (id: string) => {
@@ -585,40 +587,63 @@ export const findAlreadyRequested = async (
   return tests.filter((t) => open.has(`${t.section}::${t.test_name.toLowerCase()}`)).map((t) => t.test_name);
 };
 
+export interface ReleaseSigner { id: string; name: string; license: string }
+
 /**
- * Marks results as Released (Save & Release in Report Generation) and syncs their
- * requests. Senior MedTech only — also enforced in the database (migration 006).
- * Returns how many rows were actually released; a row the database refused is not counted.
+ * Save & Release in Report Generation (migration 016, release_report()):
+ * marks the approved results as Released and records who signed — names, license
+ * numbers and signature images as they are now — so the released report never
+ * changes later. Senior MedTech only (enforced in the database).
+ * Returns how many results were released; a refusal comes back as `error`.
  */
 export const releaseTestResults = async (
   resultIds: string[],
-  currentUser?: any,
+  currentUser: any,
+  signers: { encoder: ReleaseSigner; qc: ReleaseSigner },
   note?: string,
-): Promise<{ released: number; error?: string }> => {
+): Promise<{ released: number; releaseId?: string; releasedAt?: string; error?: string }> => {
   if (USE_MOCK_DATA || resultIds.length === 0) return { released: 0 };
-  const { data, error } = await supabase
-    .from('test_results')
-    .update({ status: 'released', updated_at: new Date().toISOString() })
-    .in('id', resultIds)
-    .select('id, test_name, patient_name, test_request_id');
+  const { data, error } = await supabase.rpc('release_report', {
+    p_result_ids: resultIds,
+    p_encoder_id: signers.encoder.id,
+    p_encoder_name: signers.encoder.name,
+    p_encoder_license: signers.encoder.license,
+    p_qc_id: signers.qc.id,
+    p_qc_name: signers.qc.name,
+    p_qc_license: signers.qc.license,
+  });
   if (error) {
     console.error('Error releasing results:', error.message);
-    return { released: 0, error: error.message };
+    const missing = error.code === 'PGRST202' || /release_report|schema cache/i.test(error.message);
+    return {
+      released: 0,
+      error: missing
+        ? 'Save & Release is not set up yet. Run database/migrations/016_departments_signatures_releases.sql in Supabase.'
+        : error.message,
+    };
   }
-  if (!data || data.length === 0) return { released: 0 };
-  const requestIds = [...new Set((data || []).map(r => r.test_request_id).filter(Boolean))];
+  const row = (Array.isArray(data) ? data[0] : data) as { release_id?: string; released_count?: number; released_at?: string } | undefined;
+  const released = row?.released_count ?? 0;
+  if (!row?.release_id || released === 0) return { released: 0 };
+
+  // Requests are completed once all of their tests are released
+  const { data: rows } = await supabase
+    .from('test_results')
+    .select('id, patient_name, test_request_id')
+    .eq('release_id', row.release_id);
+  const requestIds = [...new Set((rows || []).map(r => r.test_request_id).filter(Boolean))];
   await Promise.all(requestIds.map(id => syncTestRequestStatus(id)));
-  const first = data?.[0];
+  const patientName = rows?.[0]?.patient_name ?? 'patient';
   await logActivity({
     user_id: currentUser?.id,
     user_name: currentUser?.full_name || 'Unknown User',
     encryption_key: currentUser?.encryption_key || '',
     action: 'edit',
-    resource: `Report - ${first?.patient_name ?? ''}`,
+    resource: `Report - ${patientName}`,
     resource_type: 'Test Result',
-    description: `Saved the report and released ${data.length} result(s) for ${first?.patient_name ?? 'patient'}${note ? `. ${note}` : ''}`,
+    description: `Saved the report and released ${released} result(s) for ${patientName}${note ? `. ${note}` : ''}`,
   });
-  return { released: data.length };
+  return { released, releaseId: row.release_id, releasedAt: row.released_at };
 };
 
 const BILLING_PARENT_TESTS: Record<string, string[]> = {

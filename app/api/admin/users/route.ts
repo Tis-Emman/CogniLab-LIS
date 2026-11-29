@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { findAuthUserByEmail, requireAdmin } from '@/lib/serverAdmin';
 import { ilikeLiteral } from '@/lib/roles';
+import { isValidDepartment } from '@/config/constants';
 
 const STAFF_ROLES = ['member', 'senior_medtech', 'admin'];
 
@@ -25,6 +26,9 @@ export async function POST(req: Request) {
   if (!full_name || !email || !department) return NextResponse.json({ error: 'Name, email and department are required.' }, { status: 400 });
   if (!STAFF_ROLES.includes(role)) return NextResponse.json({ error: 'Choose a staff role. Doctors are added under Admin → Doctors.' }, { status: 400 });
   if (password.length < 8) return NextResponse.json({ error: 'The temporary password must be at least 8 characters.' }, { status: 400 });
+  if (!isValidDepartment(role, department)) {
+    return NextResponse.json({ error: role === 'admin' ? 'Administrators belong to the Administration department.' : 'Choose a laboratory department from the list.' }, { status: 400 });
+  }
 
   const { data: existing } = await admin.from('users').select('id').ilike('email', ilikeLiteral(email)).limit(1).maybeSingle();
   if (existing) return NextResponse.json({ error: 'A user with this email already exists.' }, { status: 409 });

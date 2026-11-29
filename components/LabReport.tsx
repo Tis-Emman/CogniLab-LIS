@@ -98,7 +98,10 @@ export interface Signatory {
   id: string;
   displayName: string;
   license: string;
+  /** Older signature image in public/signatures (file name) */
   signatureFile: string;
+  /** Uploaded signature (PNG data URL, migration 016); shown instead of signatureFile */
+  signatureImage?: string | null;
 }
 
 export interface ReportData {
@@ -141,12 +144,17 @@ interface LabReportDocumentProps {
   report: ReportData;
   encoder: Signatory | null;
   qualityChecker: Signatory | null;
+  /** Pathologist (from Admin → Users); defaults to PATHOLOGIST */
+  pathologist?: Signatory | null;
+  /** When the report was signed (Save & Release), e.g. "11-29-2026 03:42 PM" */
+  signedAt?: string | null;
   /** True while the results are not released yet: shows a DRAFT banner. */
   draft?: boolean;
 }
 
 export const LabReportDocument = forwardRef<HTMLDivElement, LabReportDocumentProps>(
-  function LabReportDocument({ report, encoder, qualityChecker, draft = false }, ref) {
+  function LabReportDocument({ report, encoder, qualityChecker, pathologist, signedAt, draft = false }, ref) {
+    const path: Signatory = pathologist ?? { id: "pathologist", ...PATHOLOGIST };
     return (
       <div ref={ref} id="report-content" className="bg-white shadow-lg">
         <div style={{ fontFamily: "'Times New Roman', Times, serif", fontSize: "10pt", color: "#000", padding: "24px 28px" }}>
@@ -344,13 +352,15 @@ export const LabReportDocument = forwardRef<HTMLDivElement, LabReportDocumentPro
           {/* ── SIGNATURE SECTION ── */}
           <div style={{ borderTop: "1.5px solid #000", paddingTop: "8px", fontFamily: "Arial, sans-serif" }}>
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: "16px", textAlign: "center" }}>
-              <SignatureBlock name={encoder?.displayName ?? ""} license={encoder?.license ?? ""} role="REGISTERED MEDICAL TECHNOLOGIST" signatureFile={encoder?.signatureFile} placeholder={!encoder} />
-              <SignatureBlock name={qualityChecker?.displayName ?? ""} license={qualityChecker?.license ?? ""} role="REGISTERED MEDICAL TECHNOLOGIST" signatureFile={qualityChecker?.signatureFile} placeholder={!qualityChecker} />
-              <SignatureBlock name={PATHOLOGIST.displayName} license={PATHOLOGIST.license} role="PATHOLOGIST" signatureFile={PATHOLOGIST.signatureFile} />
+              <SignatureBlock name={encoder?.displayName ?? ""} license={encoder?.license ?? ""} role="REGISTERED MEDICAL TECHNOLOGIST" signatureFile={encoder?.signatureFile} signatureImage={encoder?.signatureImage} placeholder={!encoder} />
+              <SignatureBlock name={qualityChecker?.displayName ?? ""} license={qualityChecker?.license ?? ""} role="REGISTERED MEDICAL TECHNOLOGIST" signatureFile={qualityChecker?.signatureFile} signatureImage={qualityChecker?.signatureImage} placeholder={!qualityChecker} />
+              <SignatureBlock name={path.displayName} license={path.license} role="PATHOLOGIST" signatureFile={path.signatureFile} signatureImage={path.signatureImage} />
             </div>
             <div style={{ borderTop: "1.5px solid #000", marginTop: "6px", paddingTop: "4px", display: "flex", justifyContent: "space-between", fontSize: "7.5pt", color: "#444" }}>
               <span>REGISTERED MEDICAL TECHNOLOGIST</span>
-              <span style={{ fontStyle: "italic" }}>** Report Electronically Signed Out **</span>
+              <span style={{ fontStyle: "italic" }}>
+                {draft ? "** Draft — not signed **" : signedAt ? `** Electronically signed ${signedAt} **` : "** Report Electronically Signed Out **"}
+              </span>
               <span>PATHOLOGIST</span>
             </div>
           </div>
@@ -370,20 +380,23 @@ interface SignatureBlockProps {
   name: string;
   license: string;
   role: string;
-  signatureFile?: string;
+  signatureFile?: string | null;
+  /** Uploaded signature (PNG data URL); used before signatureFile */
+  signatureImage?: string | null;
   placeholder?: boolean;
 }
 
-function SignatureBlock({ name, license, role, signatureFile, placeholder = false }: SignatureBlockProps) {
+function SignatureBlock({ name, license, role, signatureFile, signatureImage, placeholder = false }: SignatureBlockProps) {
   const [imgError, setImgError] = useState(false);
-  useEffect(() => { setImgError(false); }, [signatureFile]);
+  const src = signatureImage || (signatureFile ? `/signatures/${signatureFile}` : "");
+  useEffect(() => { setImgError(false); }, [src]);
   return (
     <div style={{ textAlign: "center", fontSize: "8.5pt", fontFamily: "Arial, sans-serif" }}>
       <div style={{ height: "52px", display: "flex", alignItems: "center", justifyContent: "center", marginBottom: "4px" }}>
         {placeholder ? (
           <span style={{ color: "#aaa", fontStyle: "italic", fontSize: "8pt" }}>No selection</span>
-        ) : signatureFile && !imgError ? (
-          <img src={`/signatures/${signatureFile}`} alt={`Signature of ${name}`} style={{ maxHeight: "52px", maxWidth: "100%", objectFit: "contain" }} onError={() => setImgError(true)} />
+        ) : src && !imgError ? (
+          <img src={src} alt={`Signature of ${name}`} style={{ maxHeight: "52px", maxWidth: "100%", objectFit: "contain" }} onError={() => setImgError(true)} />
         ) : (
           <span style={{ color: "#aaa", fontStyle: "italic", fontSize: "8pt" }}>Signature pending</span>
         )}

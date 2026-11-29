@@ -1,11 +1,17 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { Plus, Edit2, Trash2, Lock, Shield, Loader } from 'lucide-react';
+import { Plus, Edit2, Trash2, Lock, Shield, Loader, PenLine, AlertTriangle, CheckCircle2, Save } from 'lucide-react';
 import { fetchUsers, updateUser } from '@/lib/database';
 import { roleLabel } from '@/lib/roles';
 import { createStaffAccount, deleteStaffAccount } from '@/lib/adminApi';
 import { useAuth } from '@/lib/authContext';
+import { ADMIN_DEPARTMENT, LAB_DEPARTMENTS, isValidDepartment } from '@/config/constants';
+import SignatureUpload from '@/components/SignatureUpload';
+import {
+  PathologistSettings, fetchPathologist, fetchSignatureImages, fetchSignatureStatus,
+  removeUserSignature, saveUserSignature, savePathologist,
+} from '@/lib/signatures';
 
 type Role = 'member' | 'senior_medtech' | 'admin' | 'doctor';
 
@@ -24,6 +30,27 @@ interface User {
   signature_file?: string | null;
 }
 
+const isStaffRole = (r: string) => r === 'member' || r === 'senior_medtech';
+
+/** The department a role starts with when the role is changed. */
+const departmentForRole = (role: Role, current: string) => {
+  if (role === 'admin') return ADMIN_DEPARTMENT;
+  if (isStaffRole(role)) return (LAB_DEPARTMENTS as readonly string[]).includes(current) ? current : '';
+  return current;
+};
+
+const EMPTY_FORM = {
+  full_name: '',
+  email: '',
+  role: 'member' as Role,
+  department: '',
+  signatory_name: '',
+  license_no: '',
+};
+
+const fmtDate = (iso?: string) =>
+  iso ? new Date(iso).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: '2-digit', timeZone: 'Asia/Manila' }) : '';
+
 export default function UserManagementPage() {
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -35,28 +62,43 @@ export default function UserManagementPage() {
   const [pageError, setPageError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  const [formData, setFormData] = useState({
-    full_name: '',
-    email: '',
-    role: 'member' as Role,
-    department: '',
-    signatory_name: '',
-    license_no: '',
-    signature_file: '',
-  });
-
+  const [formData, setFormData] = useState(EMPTY_FORM);
   const [errors, setErrors] = useState<Record<string, string>>({});
 
-  // Fetch users on mount
+  // Signatures (migration 016): user_id -> date uploaded
+  const [sigStatus, setSigStatus] = useState<Record<string, string>>({});
+  const [sigSetupError, setSigSetupError] = useState<string | null>(null);
+  // Signature in the open form: the current image, and whether it was changed
+  const [formSig, setFormSig] = useState<{ image: string | null; legacy: string | null; changed: boolean; loading: boolean }>(
+    { image: null, legacy: null, changed: false, loading: false },
+  );
+
+  // Pathologist (printed on every report)
+  const [pathologist, setPathologist] = useState<PathologistSettings | null>(null);
+  const [pathForm, setPathForm] = useState<{ name: string; license: string; image: string | null; imageChanged: boolean }>(
+    { name: '', license: '', image: null, imageChanged: false },
+  );
+  const [pathSaving, setPathSaving] = useState(false);
+  const [pathMessage, setPathMessage] = useState<{ ok: boolean; text: string } | null>(null);
+
   useEffect(() => {
     loadUsers();
+    loadPathologist();
   }, []);
 
   const loadUsers = async () => {
     setLoading(true);
-    const data = await fetchUsers();
+    const [data, sig] = await Promise.all([fetchUsers(), fetchSignatureStatus()]);
     setUsers(data);
+    setSigStatus(sig.status);
+    setSigSetupError(sig.error ?? null);
     setLoading(false);
+  };
+
+  const loadPathologist = async () => {
+    const { pathologist: p } = await fetchPathologist();
+    setPathologist(p);
+    setPathForm({ name: p.name, license: p.license, image: p.signatureImage, imageChanged: false });
   };
 
   const validateForm = () => {
@@ -64,14 +106,26 @@ export default function UserManagementPage() {
     if (!formData.full_name.trim()) newErrors.full_name = 'Full name is required';
     if (!formData.email.trim()) newErrors.email = 'Email is required';
     if (!formData.department.trim()) newErrors.department = 'Department is required';
+    else if (!isValidDepartment(formData.role, formData.department)) newErrors.department = 'Choose a department from the list';
     if (!editingId && tempPassword.length < 8) newErrors.tempPassword = 'Temporary password must be at least 8 characters';
     if (editingId && editingId === me?.id) {
       const original = users.find((u) => u.id === editingId);
       if (original && original.role !== formData.role) newErrors.role = "You can't change your own role";
     }
-
     setErrors(newErrors);
     return Object.keys(newErrors).length === 0;
+  };
+
+  /** Saves (or removes) the signature in the form for this user. */
+  const applySignature = async (userId: string, name: string, hadUpload: boolean) => {
+    if (!formSig.changed) return;
+    if (formSig.image) {
+      const { error } = await saveUserSignature(userId, formSig.image, me, name);
+      if (error) throw new Error(`The user was saved, but the signature was not: ${error}`);
+    } else if (hadUpload) {
+      const { error } = await removeUserSignature(userId, me, name);
+      if (error) throw new Error(`The user was saved, but the signature was not removed: ${error}`);
+    }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -79,59 +133,87 @@ export default function UserManagementPage() {
     if (!validateForm()) return;
 
     setSubmitting(true);
+    setPageError(null);
+    const staff = isStaffRole(formData.role);
     try {
       if (editingId) {
         // Email is the login and can't be changed here (it would break the sign-in)
         await updateUser(editingId, {
-          full_name: formData.full_name,
+          full_name: formData.full_name.trim(),
           role: formData.role,
           department: formData.department,
-          // Report signatory details (migration 004)
-          signatory_name: formData.signatory_name.trim() || null,
-          license_no: formData.license_no.trim() || null,
-          signature_file: formData.signature_file.trim() || null,
+          ...(staff
+            ? {
+                signatory_name: formData.signatory_name.trim() || null,
+                license_no: formData.license_no.trim() || null,
+                // A new upload (or removal) replaces the old public file
+                ...(formSig.changed ? { signature_file: null } : {}),
+              }
+            : {}),
         });
+        if (staff) await applySignature(editingId, formData.full_name.trim(), !!sigStatus[editingId]);
+        setNotice(`${formData.full_name.trim()} updated.`);
       } else {
         // Creates the login too (temporary password, changed on first sign-in)
-        await createStaffAccount({
+        const res = await createStaffAccount({
           full_name: formData.full_name.trim(),
           email: formData.email.trim(),
           role: formData.role,
-          department: formData.department.trim(),
+          department: formData.department,
           password: tempPassword,
         });
-        setNotice(`${formData.full_name} can now sign in with ${formData.email.trim().toLowerCase()} and the temporary password. They'll be asked to change it on first sign-in.`);
+        const newId: string | undefined = res?.user?.id;
+        if (staff && newId) {
+          if (formData.signatory_name.trim() || formData.license_no.trim()) {
+            await updateUser(newId, {
+              signatory_name: formData.signatory_name.trim() || null,
+              license_no: formData.license_no.trim() || null,
+            });
+          }
+          await applySignature(newId, formData.full_name.trim(), false);
+        }
+        setNotice(`${formData.full_name.trim()} can now sign in with ${formData.email.trim().toLowerCase()} and the temporary password. They'll be asked to change it on first sign-in.`);
       }
       await loadUsers();
       resetForm();
     } catch (error: any) {
       console.error('Error saving user:', error);
       setPageError(error?.message || 'Could not save the user.');
+      await loadUsers();
     } finally {
       setSubmitting(false);
     }
   };
 
   const resetForm = () => {
-    setFormData({ full_name: '', email: '', role: 'member', department: '', signatory_name: '', license_no: '', signature_file: '' });
+    setFormData(EMPTY_FORM);
+    setFormSig({ image: null, legacy: null, changed: false, loading: false });
     setErrors({});
     setShowForm(false);
     setEditingId(null);
     setTempPassword('');
   };
 
-  const handleEdit = (user: User) => {
+  const handleEdit = async (user: User) => {
     setFormData({
       full_name: user.full_name,
       email: user.email,
       role: user.role,
-      department: user.department,
+      department: user.role === 'admin' ? ADMIN_DEPARTMENT : user.department || '',
       signatory_name: user.signatory_name || '',
       license_no: user.license_no || '',
-      signature_file: user.signature_file || '',
     });
+    setErrors({});
     setEditingId(user.id);
     setShowForm(true);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    if (isStaffRole(user.role)) {
+      setFormSig({ image: null, legacy: user.signature_file || null, changed: false, loading: true });
+      const { images } = await fetchSignatureImages([user.id]);
+      setFormSig({ image: images[user.id] || null, legacy: user.signature_file || null, changed: false, loading: false });
+    } else {
+      setFormSig({ image: null, legacy: null, changed: false, loading: false });
+    }
   };
 
   const handleDelete = async (id: string) => {
@@ -145,8 +227,25 @@ export default function UserManagementPage() {
     await loadUsers();
   };
 
+  const savePathologistForm = async () => {
+    if (!pathForm.name.trim()) { setPathMessage({ ok: false, text: 'The pathologist name is required.' }); return; }
+    setPathSaving(true);
+    setPathMessage(null);
+    const { error } = await savePathologist(
+      { name: pathForm.name, license: pathForm.license, ...(pathForm.imageChanged ? { signatureImage: pathForm.image } : {}) },
+      me,
+    );
+    setPathSaving(false);
+    if (error) { setPathMessage({ ok: false, text: error }); return; }
+    setPathMessage({ ok: true, text: 'Pathologist saved. New reports will use these details.' });
+    await loadPathologist();
+  };
+
   const memberCount = users.filter((u) => u.role === 'member').length;
   const seniorCount = users.filter((u) => u.role === 'senior_medtech').length;
+  const staffUsers = users.filter((u) => isStaffRole(u.role));
+  const missingSignatures = staffUsers.filter((u) => !sigStatus[u.id]).length;
+  const reviewDepartments = users.filter((u) => u.role !== 'doctor' && !isValidDepartment(u.role, u.department)).length;
 
   if (loading) {
     return (
@@ -155,6 +254,11 @@ export default function UserManagementPage() {
       </div>
     );
   }
+
+  const inputCls = (err?: string) =>
+    `w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-[#3B6255] text-gray-800 bg-white ${err ? 'border-red-500' : 'border-gray-300'}`;
+  const deptOptions: string[] = formData.role === 'admin' ? [ADMIN_DEPARTMENT] : isStaffRole(formData.role) ? [...LAB_DEPARTMENTS] : [];
+  const deptIsLegacy = !!formData.department && deptOptions.length > 0 && !deptOptions.includes(formData.department);
 
   return (
     <div className="space-y-8">
@@ -170,16 +274,22 @@ export default function UserManagementPage() {
           <button onClick={() => setNotice(null)} className="font-bold">✕</button>
         </div>
       )}
+      {sigSetupError && (
+        <div className="bg-amber-50 border border-amber-200 text-amber-800 rounded-lg px-4 py-3 text-sm">
+          ⚠ {sigSetupError}
+        </div>
+      )}
+
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-3xl font-bold text-gray-800">User Management</h1>
-          <p className="text-gray-600 text-sm mt-1">Manage system users and access permissions</p>
+          <p className="text-gray-600 text-sm mt-1">Manage system users, departments and report signatures</p>
         </div>
         <button
           onClick={() => {
             if (showForm) resetForm();
-            else setShowForm(true);
+            else { resetForm(); setShowForm(true); }
           }}
           className="px-6 py-3 bg-gradient-to-r from-[#3B6255] to-green-900 text-white rounded-lg hover:shadow-lg transition font-semibold flex items-center gap-2"
         >
@@ -188,7 +298,7 @@ export default function UserManagementPage() {
       </div>
 
       {/* User Stats */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+      <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
         <div className="bg-white rounded-lg shadow-lg p-6 border-l-4 border-[#3B6255]">
           <h3 className="text-sm font-semibold text-gray-700 mb-2">Total Users</h3>
           <p className="text-3xl font-bold text-[#3B6255]">{users.length}</p>
@@ -200,6 +310,11 @@ export default function UserManagementPage() {
         <div className="bg-white rounded-lg shadow-lg p-6 border-l-4 border-blue-600">
           <h3 className="text-sm font-semibold text-gray-700 mb-2">Senior MedTechs</h3>
           <p className="text-3xl font-bold text-blue-600">{seniorCount}</p>
+        </div>
+        <div className={`bg-white rounded-lg shadow-lg p-6 border-l-4 ${missingSignatures || reviewDepartments ? 'border-amber-500' : 'border-gray-300'}`}>
+          <h3 className="text-sm font-semibold text-gray-700 mb-2">Needs Attention</h3>
+          <p className="text-sm text-gray-700">{missingSignatures} MedTech(s) without an uploaded signature</p>
+          <p className="text-sm text-gray-700">{reviewDepartments} department(s) to review</p>
         </div>
       </div>
 
@@ -220,9 +335,7 @@ export default function UserManagementPage() {
                   type="text"
                   value={formData.full_name}
                   onChange={(e) => setFormData({ ...formData, full_name: e.target.value })}
-                  className={`w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-[#3B6255] text-gray-800 bg-white ${
-                    errors.full_name ? 'border-red-500' : 'border-gray-300'
-                  }`}
+                  className={inputCls(errors.full_name)}
                   placeholder="Enter full name"
                 />
                 {errors.full_name && <p className="text-red-500 text-sm mt-1">{errors.full_name}</p>}
@@ -238,9 +351,7 @@ export default function UserManagementPage() {
                   readOnly={!!editingId}
                   title={editingId ? "The email is the login and can't be changed here" : undefined}
                   onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                  className={`w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-[#3B6255] text-gray-800 bg-white ${
-                    errors.email ? 'border-red-500' : 'border-gray-300'
-                  }`}
+                  className={inputCls(errors.email)}
                   placeholder="user@lis.com"
                 />
                 {errors.email && <p className="text-red-500 text-sm mt-1">{errors.email}</p>}
@@ -252,12 +363,13 @@ export default function UserManagementPage() {
                 </label>
                 <select
                   value={formData.role}
-                  disabled={!!editingId && editingId === me?.id}
+                  disabled={(!!editingId && editingId === me?.id) || formData.role === 'doctor'}
                   title={editingId && editingId === me?.id ? "You can't change your own role" : undefined}
-                  onChange={(e) => setFormData({ ...formData, role: e.target.value as Role })}
-                  className={`w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-[#3B6255] text-gray-800 bg-white ${
-                    errors.role ? 'border-red-500' : 'border-gray-300'
-                  }`}
+                  onChange={(e) => {
+                    const role = e.target.value as Role;
+                    setFormData({ ...formData, role, department: departmentForRole(role, formData.department) });
+                  }}
+                  className={inputCls(errors.role)}
                 >
                   <option value="member">MedTech</option>
                   <option value="senior_medtech">Senior MedTech</option>
@@ -271,16 +383,29 @@ export default function UserManagementPage() {
                 <label className="block text-sm font-semibold text-gray-700 mb-2">
                   Department <span className="text-red-500">*</span>
                 </label>
-                <input
-                  type="text"
-                  value={formData.department}
-                  onChange={(e) => setFormData({ ...formData, department: e.target.value })}
-                  className={`w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-[#3B6255] text-gray-800 bg-white ${
-                    errors.department ? 'border-red-500' : 'border-gray-300'
-                  }`}
-                  placeholder="e.g., Clinical Chemistry"
-                />
-                {errors.department && <p className="text-red-500 text-sm mt-1">{errors.department}</p>}
+                {formData.role === 'doctor' ? (
+                  <input type="text" value={formData.department} readOnly className={`${inputCls()} bg-gray-100 text-gray-600`} title="A doctor's department is their specialization (Admin → Doctors)" />
+                ) : (
+                  <select
+                    value={formData.department}
+                    disabled={formData.role === 'admin'}
+                    onChange={(e) => setFormData({ ...formData, department: e.target.value })}
+                    className={`${inputCls(errors.department)} disabled:bg-gray-100 disabled:text-gray-600`}
+                  >
+                    {formData.role !== 'admin' && <option value="">Select department</option>}
+                    {deptIsLegacy && <option value={formData.department}>{formData.department} (old value, choose from the list)</option>}
+                    {deptOptions.map((d) => <option key={d} value={d}>{d}</option>)}
+                  </select>
+                )}
+                {errors.department
+                  ? <p className="text-red-500 text-sm mt-1">{errors.department}</p>
+                  : <p className="text-xs text-gray-500 mt-1">
+                      {formData.role === 'admin'
+                        ? 'Administrators are always in Administration (no lab section).'
+                        : formData.role === 'doctor'
+                          ? 'Set from the doctor\'s specialization.'
+                          : '"General Laboratory" is for MedTechs who rotate across sections.'}
+                    </p>}
               </div>
 
               {!editingId && (
@@ -294,9 +419,7 @@ export default function UserManagementPage() {
                     value={tempPassword}
                     onChange={(e) => setTempPassword(e.target.value)}
                     placeholder="Min. 8 characters"
-                    className={`w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-[#3B6255] text-gray-800 bg-white ${
-                      errors.tempPassword ? 'border-red-500' : 'border-gray-300'
-                    }`}
+                    className={inputCls(errors.tempPassword)}
                   />
                   {errors.tempPassword
                     ? <p className="text-red-500 text-sm mt-1">{errors.tempPassword}</p>
@@ -305,29 +428,50 @@ export default function UserManagementPage() {
               )}
             </div>
 
-            {editingId && ['member', 'senior_medtech'].includes(formData.role) && (
+            {isStaffRole(formData.role) && (
               <div className="border-t border-gray-200 pt-6">
-                <h3 className="font-semibold text-gray-800 mb-1">Report Signatory</h3>
+                <h3 className="font-semibold text-gray-800 mb-1 flex items-center gap-2"><PenLine className="w-4 h-4" /> Report Signatory</h3>
                 <p className="text-xs text-gray-500 mb-4">Printed on laboratory reports when this MedTech encodes or quality-checks results.</p>
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                  {([
-                    ['signatory_name', 'Printed Name', 'e.g. Ryza R. Alvaran, RMT'],
-                    ['license_no', 'License No.', 'e.g. Lic. #0008'],
-                    ['signature_file', 'Signature File', 'e.g. ryza-signature.png'],
-                  ] as const).map(([key, label, ph]) => (
-                    <div key={key}>
-                      <label className="block text-sm font-semibold text-gray-700 mb-2">{label}</label>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                  <div className="space-y-4">
+                    <div>
+                      <label className="block text-sm font-semibold text-gray-700 mb-2">Printed Name</label>
                       <input
                         type="text"
-                        value={formData[key]}
-                        onChange={(e) => setFormData({ ...formData, [key]: e.target.value })}
-                        placeholder={ph}
-                        className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-[#3B6255] text-gray-800 bg-white"
+                        value={formData.signatory_name}
+                        onChange={(e) => setFormData({ ...formData, signatory_name: e.target.value })}
+                        placeholder="e.g. Ryza R. Alvaran, RMT"
+                        className={inputCls()}
                       />
                     </div>
-                  ))}
+                    <div>
+                      <label className="block text-sm font-semibold text-gray-700 mb-2">License No.</label>
+                      <input
+                        type="text"
+                        value={formData.license_no}
+                        onChange={(e) => setFormData({ ...formData, license_no: e.target.value })}
+                        placeholder="e.g. Lic. #0008"
+                        className={inputCls()}
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-sm font-semibold text-gray-700 mb-2">Signature</label>
+                    {formSig.loading ? (
+                      <div className="h-24 border border-gray-200 rounded-lg flex items-center justify-center text-sm text-gray-500">
+                        <Loader className="w-4 h-4 animate-spin mr-2" /> Loading…
+                      </div>
+                    ) : (
+                      <SignatureUpload
+                        value={formSig.image}
+                        legacyFile={formSig.changed ? null : formSig.legacy}
+                        onChange={(img) => setFormSig({ ...formSig, image: img, changed: true })}
+                        disabled={!!sigSetupError}
+                      />
+                    )}
+                    {formSig.changed && <p className="text-xs text-[#3B6255] font-medium mt-1">Saved when you click {editingId ? 'Update User' : 'Add User'}.</p>}
+                  </div>
                 </div>
-                <p className="text-xs text-gray-500 mt-2">Signature images go in <code>public/signatures/</code>.</p>
               </div>
             )}
 
@@ -361,72 +505,161 @@ export default function UserManagementPage() {
           <table className="w-full">
             <thead className="bg-gray-50 border-b-2 border-gray-200">
               <tr>
-                <th className="text-left py-4 px-8 font-semibold text-gray-700">Full Name</th>
-                <th className="text-left py-4 px-8 font-semibold text-gray-700">Email</th>
-                <th className="text-left py-4 px-8 font-semibold text-gray-700">Role</th>
-                <th className="text-left py-4 px-8 font-semibold text-gray-700">Department</th>
-                <th className="text-left py-4 px-8 font-semibold text-gray-700">Last Login</th>
-                <th className="text-left py-4 px-8 font-semibold text-gray-700">Encryption Key</th>
-                <th className="text-left py-4 px-8 font-semibold text-gray-700">Actions</th>
+                <th className="text-left py-4 px-6 font-semibold text-gray-700">Full Name</th>
+                <th className="text-left py-4 px-6 font-semibold text-gray-700">Email</th>
+                <th className="text-left py-4 px-6 font-semibold text-gray-700">Role</th>
+                <th className="text-left py-4 px-6 font-semibold text-gray-700">Department</th>
+                <th className="text-left py-4 px-6 font-semibold text-gray-700">Signature</th>
+                <th className="text-left py-4 px-6 font-semibold text-gray-700">Last Login</th>
+                <th className="text-left py-4 px-6 font-semibold text-gray-700">Encryption Key</th>
+                <th className="text-left py-4 px-6 font-semibold text-gray-700">Actions</th>
               </tr>
             </thead>
             <tbody>
-              {users.map((user) => (
-                <tr key={user.id} className="border-b border-gray-100 hover:bg-[#F0F4F1] transition">
-                  <td className="py-4 px-8 font-medium text-gray-800">
-                    {user.full_name}
-                    {user.signatory_name && <p className="text-xs text-gray-400 font-normal">{user.signatory_name} · {user.license_no}</p>}
-                  </td>
-                  <td className="py-4 px-8 text-gray-600">{user.email}</td>
-                  <td className="py-4 px-8">
-                    <span
-                      className={`px-3 py-1 rounded-full text-xs font-semibold flex items-center gap-1 w-fit ${
-                        user.role === 'senior_medtech'
-                          ? 'bg-blue-100 text-blue-800'
-                          : user.role === 'admin'
-                          ? 'bg-purple-100 text-purple-800'
-                          : user.role === 'doctor'
-                          ? 'bg-teal-100 text-teal-800'
-                          : 'bg-green-100 text-green-800'
-                      }`}
-                    >
-                      <Shield className="w-3 h-3" />
-                      {roleLabel(user.role)}
-                    </span>
-                  </td>
-                  <td className="py-4 px-8 text-gray-600">{user.department}</td>
-                  <td className="py-4 px-8 text-gray-600 text-sm">
-                    {user.last_login ? new Date(user.last_login).toLocaleString() : 'Never'}
-                  </td>
-                  <td className="py-4 px-8">
-                    <div className="flex items-center gap-2 text-gray-600 text-sm">
-                      <Lock className="w-4 h-4 text-[#3B6255]" />
-                      <code className="bg-gray-100 px-2 py-1 rounded">{user.encryption_key}</code>
-                    </div>
-                  </td>
-                  <td className="py-4 px-8 flex gap-2">
-                    <button
-                      onClick={() => handleEdit(user)}
-                      className="text-[#3B6255] hover:text-[#5A7669] font-semibold text-sm flex items-center gap-1"
-                    >
-                      <Edit2 className="w-4 h-4" />
-                      Edit
-                    </button>
-                    {user.id !== me?.id && user.role !== 'doctor' && (
-                      <button
-                        onClick={() => handleDelete(user.id)}
-                        className="text-red-600 hover:text-red-800 font-semibold text-sm flex items-center gap-1"
+              {users.map((user) => {
+                const staff = isStaffRole(user.role);
+                const deptOk = user.role === 'doctor' || isValidDepartment(user.role, user.department);
+                return (
+                  <tr key={user.id} className="border-b border-gray-100 hover:bg-[#F0F4F1] transition">
+                    <td className="py-4 px-6 font-medium text-gray-800">
+                      {user.full_name}
+                      {user.signatory_name && <p className="text-xs text-gray-400 font-normal">{user.signatory_name}{user.license_no ? ` · ${user.license_no}` : ''}</p>}
+                    </td>
+                    <td className="py-4 px-6 text-gray-600">{user.email}</td>
+                    <td className="py-4 px-6">
+                      <span
+                        className={`px-3 py-1 rounded-full text-xs font-semibold flex items-center gap-1 w-fit ${
+                          user.role === 'senior_medtech'
+                            ? 'bg-blue-100 text-blue-800'
+                            : user.role === 'admin'
+                            ? 'bg-purple-100 text-purple-800'
+                            : user.role === 'doctor'
+                            ? 'bg-teal-100 text-teal-800'
+                            : 'bg-green-100 text-green-800'
+                        }`}
                       >
-                        <Trash2 className="w-4 h-4" />
-                        Delete
+                        <Shield className="w-3 h-3" />
+                        {roleLabel(user.role)}
+                      </span>
+                    </td>
+                    <td className="py-4 px-6 text-gray-600">
+                      {user.department || <span className="text-gray-400">—</span>}
+                      {!deptOk && (
+                        <span className="mt-1 text-[11px] font-bold text-amber-800 bg-amber-100 px-2 py-0.5 rounded-full flex items-center gap-1 w-fit" title="Not in the department list. Edit the user and choose one.">
+                          <AlertTriangle className="w-3 h-3" /> Needs review
+                        </span>
+                      )}
+                    </td>
+                    <td className="py-4 px-6 text-sm">
+                      {!staff ? (
+                        <span className="text-gray-400">—</span>
+                      ) : sigStatus[user.id] ? (
+                        <span className="text-green-700 flex items-center gap-1"><CheckCircle2 className="w-4 h-4" /> Uploaded {fmtDate(sigStatus[user.id])}</span>
+                      ) : user.signature_file ? (
+                        <span className="text-amber-700 flex items-center gap-1" title={user.signature_file}><AlertTriangle className="w-4 h-4" /> Old file — upload again</span>
+                      ) : (
+                        <span className="text-red-600 flex items-center gap-1"><AlertTriangle className="w-4 h-4" /> Missing</span>
+                      )}
+                      {staff && (!user.signatory_name || !user.license_no) && (
+                        <p className="text-[11px] text-amber-700 mt-0.5">Printed name or license no. missing</p>
+                      )}
+                    </td>
+                    <td className="py-4 px-6 text-gray-600 text-sm">
+                      {user.last_login ? new Date(user.last_login).toLocaleString() : 'Never'}
+                    </td>
+                    <td className="py-4 px-6">
+                      <div className="flex items-center gap-2 text-gray-600 text-sm">
+                        <Lock className="w-4 h-4 text-[#3B6255]" />
+                        <code className="bg-gray-100 px-2 py-1 rounded">{user.encryption_key}</code>
+                      </div>
+                    </td>
+                    <td className="py-4 px-6 flex gap-2">
+                      <button
+                        onClick={() => handleEdit(user)}
+                        className="text-[#3B6255] hover:text-[#5A7669] font-semibold text-sm flex items-center gap-1"
+                      >
+                        <Edit2 className="w-4 h-4" />
+                        Edit
                       </button>
-                    )}
-                  </td>
-                </tr>
-              ))}
+                      {user.id !== me?.id && user.role !== 'doctor' && (
+                        <button
+                          onClick={() => handleDelete(user.id)}
+                          className="text-red-600 hover:text-red-800 font-semibold text-sm flex items-center gap-1"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                          Delete
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
+      </div>
+
+      {/* Report Pathologist */}
+      <div className="bg-white rounded-lg shadow-lg p-8">
+        <h2 className="text-2xl font-bold text-gray-800 mb-1 flex items-center gap-2"><PenLine className="w-6 h-6" /> Report Pathologist</h2>
+        <p className="text-sm text-gray-600 mb-6">
+          Printed in the third signature box of every laboratory report. Reports already released keep the pathologist they were signed with.
+        </p>
+        {!pathologist ? (
+          <Loader className="w-6 h-6 text-[#3B6255] animate-spin" />
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            <div className="space-y-4">
+              <div>
+                <label className="block text-sm font-semibold text-gray-700 mb-2">Printed Name <span className="text-red-500">*</span></label>
+                <input
+                  type="text"
+                  value={pathForm.name}
+                  onChange={(e) => setPathForm({ ...pathForm, name: e.target.value })}
+                  placeholder="e.g. Elizabeth E. Chua, MD, FPSP"
+                  className={inputCls()}
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-semibold text-gray-700 mb-2">License No.</label>
+                <input
+                  type="text"
+                  value={pathForm.license}
+                  onChange={(e) => setPathForm({ ...pathForm, license: e.target.value })}
+                  placeholder="e.g. Lic. #00078301"
+                  className={inputCls()}
+                />
+              </div>
+              {pathologist.updatedBy && (
+                <p className="text-xs text-gray-500">Last changed by {pathologist.updatedBy} on {fmtDate(pathologist.updatedAt)}.</p>
+              )}
+            </div>
+            <div>
+              <label className="block text-sm font-semibold text-gray-700 mb-2">Signature</label>
+              <SignatureUpload
+                value={pathForm.image}
+                legacyFile={pathForm.imageChanged ? null : pathologist.signatureFile}
+                onChange={(img) => setPathForm({ ...pathForm, image: img, imageChanged: true })}
+                disabled={!!sigSetupError}
+              />
+            </div>
+            <div className="md:col-span-2 flex flex-wrap items-center gap-4">
+              <button
+                type="button"
+                onClick={savePathologistForm}
+                disabled={pathSaving || !!sigSetupError}
+                className="px-6 py-3 bg-gradient-to-r from-[#3B6255] to-green-900 text-white rounded-lg hover:shadow-lg transition font-semibold disabled:opacity-50 flex items-center gap-2"
+              >
+                {pathSaving ? <Loader className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />} Save Pathologist
+              </button>
+              {pathMessage && (
+                <span className={`text-sm font-medium ${pathMessage.ok ? 'text-green-700' : 'text-red-700'}`}>
+                  {pathMessage.ok ? '✓ ' : '⛔ '}{pathMessage.text}
+                </span>
+              )}
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

@@ -54,6 +54,8 @@ interface Preview {
   report: ReportData;
   encoder: Signatory | null;
   qualityChecker: Signatory | null;
+  pathologist: Signatory | null;
+  signedAt: string | null;
 }
 
 const STATUS: Record<TestRequest['status'], { label: string; cls: string }> = {
@@ -223,20 +225,31 @@ export default function DoctorDashboardPage() {
       dateReleased: lastRelease ? formatReportDateTime(new Date(lastRelease)) : '',
     };
 
-    // The two MedTechs who signed it (migration 014). Without that migration the
-    // signature lines show "Signature pending" instead.
+    // Who signed it (migrations 014/016): the signatures saved at Save & Release,
+    // or the current ones for older reports. Without them the lines show "Signature pending".
     const blank = (id: string): Signatory => ({ id, displayName: '', license: '', signatureFile: '' });
     let encoder: Signatory | null = blank('encoder');
     let qualityChecker: Signatory | null = blank('qc');
+    let pathologist: Signatory | null = null; // null -> the report's built-in pathologist
+    let signedAt: string | null = null;
     const { data: signers, error } = await supabase.rpc('doctor_report_signatories', { result_ids: res.map(x => x.id) });
     if (error) console.warn('[doctor report] signatories unavailable:', error.message);
     for (const sg of (signers as any[]) || []) {
-      const sig: Signatory = { id: sg.kind, displayName: sg.display_name || '', license: sg.license_no || '', signatureFile: sg.signature_file || '' };
+      const sig: Signatory = {
+        id: sg.kind,
+        displayName: sg.display_name || '',
+        license: sg.license_no || '',
+        signatureFile: sg.signature_file || '',
+        signatureImage: sg.signature_image || null,
+      };
       if (sg.kind === 'encoder') encoder = sig;
       if (sg.kind === 'qc') qualityChecker = sig;
+      if (sg.kind === 'pathologist') pathologist = sig;
+      if (sg.signed_at) signedAt = formatReportDateTime(new Date(sg.signed_at));
     }
+    if (signedAt) report.dateReleased = signedAt;
 
-    setPreview({ request: r, report, encoder, qualityChecker });
+    setPreview({ request: r, report, encoder, qualityChecker, pathologist, signedAt });
     setPreviewLoading(null);
     await logActivity({
       user_id: user.id,
@@ -510,6 +523,8 @@ export default function DoctorDashboardPage() {
                 report={preview.report}
                 encoder={preview.encoder}
                 qualityChecker={preview.qualityChecker}
+                pathologist={preview.pathologist}
+                signedAt={preview.signedAt}
               />
               <p className="text-xs text-gray-500 italic mt-3 text-center">
                 Released results only. The official signed report is issued by the laboratory.
