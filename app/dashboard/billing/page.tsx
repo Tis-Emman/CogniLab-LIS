@@ -415,24 +415,6 @@ export default function BillingPage() {
         </div>
       </div>
 
-      {/* Test Prices Reference */}
-      <div className="bg-white rounded-lg shadow-lg p-8" style={{
-        animation: 'fadeInSlideUp 0.6s ease-out 0.45s backwards'
-      }}>
-        <h2 className="text-2xl font-bold text-gray-800 mb-6">Active Billing Records ({billings.length})</h2>
-        {loading ? (
-          <div className="text-center py-8">
-            <p className="text-gray-600">Loading billing records...</p>
-          </div>
-        ) : billings.length === 0 ? (
-          <div className="text-center py-8 bg-gray-50 rounded-lg border-2 border-dashed border-gray-300">
-            <AlertCircle className="w-12 h-12 mx-auto text-gray-400 mb-3" />
-            <p className="text-gray-600 font-medium">No billing records yet</p>
-            <p className="text-sm text-gray-500">Test results will automatically generate billing entries</p>
-          </div>
-        ) : null}
-      </div>
-
       {/* Billing Records */}
       <div className="bg-white rounded-lg shadow-lg overflow-hidden" style={{
         animation: 'fadeInSlideUp 0.6s ease-out 0.5s backwards'
@@ -592,6 +574,18 @@ export default function BillingPage() {
                 })}
             </tbody>
           </table>
+          {/* Loading / empty states (this used to be a separate, mostly empty card) */}
+          {loading ? (
+            <p className="text-center text-gray-600 py-10">Loading billing records...</p>
+          ) : billings.length === 0 ? (
+            <div className="m-8 text-center py-8 bg-gray-50 rounded-lg border-2 border-dashed border-gray-300">
+              <AlertCircle className="w-12 h-12 mx-auto text-gray-400 mb-3" />
+              <p className="text-gray-600 font-medium">No billing records yet</p>
+              <p className="text-sm text-gray-500">Bills are created automatically when a test request is saved.</p>
+            </div>
+          ) : visibleBillings.length === 0 ? (
+            <p className="text-center text-gray-500 py-10">No billing records match your search or status filter.</p>
+          ) : null}
         </div>
       </div>
 
