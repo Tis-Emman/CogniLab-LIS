@@ -95,9 +95,9 @@ export default function LoginPage() {
           <div className="bg-white rounded-2xl p-16 shadow-2xl">
             <Image
               src="/images/logo.png"
-              alt="CogniLab Logo"
+              alt={`${LAB_NAME} logo`}
               width={400}
-              height={400}
+              height={213}
               priority
               className="object-contain"
             />
@@ -110,12 +110,12 @@ export default function LoginPage() {
         <div className="w-full max-w-md">
           {/* Mobile Logo */}
           <div className="md:hidden flex justify-center mb-6">
-            <div className="bg-gradient-to-br from-[#3B6255] to-green-900 rounded-xl p-4">
+            <div className="bg-white rounded-xl p-3 shadow border border-gray-100">
               <Image
                 src="/images/logo.png"
-                alt="CogniLab Logo"
-                width={120}
-                height={120}
+                alt={`${LAB_NAME} logo`}
+                width={200}
+                height={106}
                 priority
                 className="object-contain"
               />
