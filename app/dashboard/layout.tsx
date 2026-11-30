@@ -6,7 +6,7 @@ import { useAuth } from '@/lib/authContext';
 import Sidebar from '@/components/Sidebar';
 import { Loader, KeyRound, LogOut } from 'lucide-react';
 import ChangePasswordForm from '@/components/ChangePasswordForm';
-import { isDoctor, isAdmin } from '@/lib/roles';
+import { isDoctor, isAdmin, roleLabel } from '@/lib/roles';
 
 export default function DashboardLayout({
   children,
@@ -94,7 +94,7 @@ export default function DashboardLayout({
             <div className="flex items-center gap-2 md:gap-4">
               <div className="text-right hidden sm:block">
                 <p className="text-sm font-medium text-gray-800">{user?.full_name}</p>
-                <p className="text-xs text-gray-500">{user?.role}</p>
+                <p className="text-xs text-gray-500">{roleLabel(user?.role)}</p>
               </div>
               <div className="w-8 h-8 md:w-10 md:h-10 bg-gradient-to-br from-blue-400 to-blue-600 rounded-full flex items-center justify-center text-white font-bold text-sm md:text-base">
                 {user?.full_name?.charAt(0) || 'U'}

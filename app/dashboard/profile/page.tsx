@@ -36,7 +36,7 @@ export default function ProfilePage() {
     phone: dbData?.phone || '',
     role: u?.role === 'senior_medtech'
       ? 'Senior Medical Technologist'
-      : 'Junior Medical Technologist',
+      : 'Medical Technologist',
     department: u?.department || 'General',
     avatar: '',
     credentials: u?.role === 'senior_medtech' ? ['RMT', 'MLS(ASCP)'] : ['RMT'],

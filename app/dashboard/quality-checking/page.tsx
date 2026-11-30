@@ -791,7 +791,7 @@ export default function QualityCheckingPage() {
     "w-full px-4 py-2 border border-gray-300 rounded-lg text-gray-800 focus:ring-2 focus:ring-[#3B6255] focus:border-transparent outline-none transition bg-white";
 
   // ─────────────────────────────────────────────────────────────────────────────
-  // Block access for Junior Medical Technologists — checked here (after all hooks)
+  // Block access for MedTechs (non-senior) — checked here (after all hooks)
   // to comply with React's Rules of Hooks (no early returns before hook calls).
   if (!isSeniorOrAbove(user)) {
     return (
@@ -801,7 +801,7 @@ export default function QualityCheckingPage() {
         </div>
         <h2 className="text-2xl font-bold text-gray-800 mb-2">Access Restricted</h2>
         <p className="text-gray-500 text-sm max-w-sm">
-          Quality Checking is only available to Senior Medical Technologists and above.
+          Quality Checking is only available to Senior MedTechs.
           Please contact your supervisor if you need access.
         </p>
       </div>
