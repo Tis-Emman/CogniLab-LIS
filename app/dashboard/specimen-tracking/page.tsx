@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import React, { useState, useEffect, useRef } from "react";
 import {
   FlaskConical,
@@ -1077,6 +1078,15 @@ export default function SpecimenTrackingPage() {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [testResultPopup, setTestResultPopup] = useState<SpecimenRecord | null>(null);
+  // Results already encoded, used to tell which "Test Complete" specimens are done
+  const [encodedResults, setEncodedResults] = useState<{ patient_id?: string | null; patient_name: string; test_request_id?: string | null; section: string; test_name: string; status: string }[]>([]);
+  const loadEncodedResults = async () => {
+    const { data, error } = await supabase
+      .from("test_results")
+      .select("patient_id, patient_name, test_request_id, section, test_name, status");
+    if (!error) setEncodedResults((data as any[]) || []);
+  };
+  useEffect(() => { loadEncodedResults(); }, []);
 
   // ── Animations ──
   useEffect(() => {
@@ -1183,6 +1193,27 @@ export default function SpecimenTrackingPage() {
 
   const handleResultSaved = () => {
     setTestResultPopup(null);
+    loadEncodedResults();
+  };
+
+  // ── Which specimens already have their result ──────────────────────────
+  // Panels whose results are saved under their parts (e.g. Lipid Profile -> Total Cholesterol, HDL…)
+  const PANELS_SAVED_AS_PARTS = ["lipid profile", "liver function test", "renal function test", "glucose & diabetes monitoring", "rbc indices (mcv, mch, rdw)"];
+  const STATUS_TEXT: Record<string, string> = {
+    pending: "Pending", encoding: "Encoding", for_verification: "For Verification", approved: "Approved", released: "Released",
+  };
+  const resultFor = (sp: SpecimenRecord) => {
+    const low = (v?: string | null) => (v || "").trim().toLowerCase();
+    const samePatient = (r: (typeof encodedResults)[number]) =>
+      sp.test_request_id && r.test_request_id
+        ? String(r.test_request_id) === String(sp.test_request_id)
+        : sp.patient_id && r.patient_id
+          ? String(r.patient_id) === String(sp.patient_id)
+          : low(r.patient_name) === low(sp.patient_name);
+    const name = low(sp.test_name);
+    const mine = encodedResults.filter((r) => samePatient(r) && low(r.section) === low(sp.section));
+    return mine.find((r) => low(r.test_name) === name || low(r.test_name).startsWith(name + " ("))
+      ?? (PANELS_SAVED_AS_PARTS.includes(name) ? mine[0] : undefined);
   };
 
   // ── Stats ──
@@ -1275,6 +1306,8 @@ export default function SpecimenTrackingPage() {
                 const isExpanded = expandedId === specimen.id;
                 const isComplete = specimen.status === "test_complete";
                 const nextStep = PIPELINE[PIPELINE_INDEX[specimen.status] + 1];
+                // Test Complete with its result already encoded: nothing left to do here
+                const encoded = isComplete ? resultFor(specimen) : undefined;
 
                 return (
                   <React.Fragment key={specimen.id}>
@@ -1304,15 +1337,32 @@ export default function SpecimenTrackingPage() {
                             <div className="w-2 h-2 rounded-full" style={{ backgroundColor: cfg.color }} />
                             {!isComplete && <div className="absolute inset-0 rounded-full" style={{ backgroundColor: cfg.color, opacity: 0.35, animation: "pulseRing 2.4s infinite" }} />}
                           </div>
+                          {encoded ? (
+                            <>
+                              <span
+                                className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold cursor-default select-none"
+                                style={{ backgroundColor: cfg.fill, color: cfg.textDark, border: `1.5px solid ${cfg.color}55` }}
+                                title="The result for this specimen is already encoded. Manage it in Test Results."
+                              >
+                                <Lock className="w-3 h-3" style={{ color: cfg.color }} />
+                                {cfg.label}
+                              </span>
+                              <span className="text-[11px] font-semibold text-gray-500 whitespace-nowrap">
+                                Result: {STATUS_TEXT[encoded.status] || encoded.status}
+                              </span>
+                            </>
+                          ) : (
                           <button
                             onClick={() => { if (!isComplete && nextStep) handleAdvance(specimen.id, nextStep.key as SpecimenStatus); else if (isComplete) setTestResultPopup(specimen); }}
                             disabled={updatingId === specimen.id}
+                            title={isComplete ? "Encode the result for this specimen" : nextStep ? `Move to ${nextStep.label}` : undefined}
                             className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold transition-all"
                             style={{ backgroundColor: cfg.fill, color: cfg.textDark, border: `1.5px solid ${cfg.color}55`, cursor: "pointer" }}>
                             {updatingId === specimen.id ? <Loader className="w-3 h-3 animate-spin" /> : <Icon className="w-3 h-3" strokeWidth={2} style={{ color: cfg.color }} />}
-                            {cfg.label}
+                            {isComplete ? "Encode Result" : cfg.label}
                             <ArrowRight className="w-3 h-3 ml-0.5 opacity-60" />
                           </button>
+                          )}
                         </div>
                       </td>
 
@@ -1373,7 +1423,20 @@ export default function SpecimenTrackingPage() {
                                 )}
 
                                 {/* Test Complete CTA */}
-                                {isComplete && (
+                                {isComplete && encoded && (
+                                  <div className="rounded-xl p-4 mt-1 bg-gray-50 border border-gray-200">
+                                    <div className="flex items-center gap-2 mb-1.5">
+                                      <Lock className="w-4 h-4 text-gray-500" />
+                                      <p className="text-sm font-bold text-gray-700">Result already encoded ({STATUS_TEXT[encoded.status] || encoded.status})</p>
+                                    </div>
+                                    <p className="text-xs text-gray-600 mb-3 leading-relaxed">This specimen is done. To correct the result, open it in Test Results (released results are amended by a Senior MedTech).</p>
+                                    <Link href="/dashboard/results"
+                                      className="w-full flex items-center justify-center gap-2 py-2.5 bg-white border border-[#3B6255] text-[#3B6255] rounded-xl text-sm font-semibold hover:bg-[#F0F9F4] transition">
+                                      <ArrowRight className="w-4 h-4" /> Go to Test Results
+                                    </Link>
+                                  </div>
+                                )}
+                                {isComplete && !encoded && (
                                   <div className="rounded-xl p-4 mt-1" style={{ background: "linear-gradient(135deg,#F0F9F4,#E6F4EC)", border: "1px solid #3B625530" }}>
                                     <div className="flex items-center gap-2 mb-1.5">
                                       <BadgeCheck className="w-4 h-4 text-[#3B6255]" />
