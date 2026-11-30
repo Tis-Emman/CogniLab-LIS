@@ -974,8 +974,15 @@ export default function TestRequestPage() {
                                 <Trash2 className="w-4 h-4" />
                               </button>
                             )}
-                            {/* Expand toggle */}
-                            <button className="p-1 text-gray-400 hover:text-[#3B6255] transition">
+                            {/* Expand toggle (the cell stops row clicks, so it needs its own handler) */}
+                            <button
+                              type="button"
+                              onClick={() => setExpandedId(isExpanded ? null : req.id)}
+                              aria-expanded={isExpanded}
+                              title={isExpanded ? "Hide details" : "Show requested tests and details"}
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-semibold text-[#3B6255] hover:bg-[#E3EDE7] transition"
+                            >
+                              {isExpanded ? "Hide" : "Details"}
                               {isExpanded ? (
                                 <ChevronUp className="w-4 h-4" />
                               ) : (
