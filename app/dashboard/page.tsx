@@ -20,6 +20,7 @@ import {
   Line,
 } from 'recharts';
 import { toPHDate } from '@/lib/dates';
+import { LAB_NAME } from '@/config/constants';
 
 export default function Dashboard() {
   const [stats, setStats] = useState([
@@ -177,7 +178,7 @@ export default function Dashboard() {
       }}>
         <h1 className="text-xl md:text-3xl font-bold mb-2">Welcome to CogniLab</h1>
         <p className="text-[#CBDED3]">
-          Manage laboratory tests, patients, and billing for KRRAX-JAM Inc. Ensure quality care with secure data management.
+          Manage laboratory tests, patients, and billing for {LAB_NAME}. Ensure quality care with secure data management.
         </p>
       </div>
 

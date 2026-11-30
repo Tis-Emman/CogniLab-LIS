@@ -7,6 +7,7 @@ import Sidebar from '@/components/Sidebar';
 import { Loader, KeyRound, LogOut } from 'lucide-react';
 import ChangePasswordForm from '@/components/ChangePasswordForm';
 import { isDoctor, isAdmin, roleLabel } from '@/lib/roles';
+import { LAB_NAME } from '@/config/constants';
 
 export default function DashboardLayout({
   children,
@@ -89,7 +90,7 @@ export default function DashboardLayout({
         <div className="bg-white border-b border-gray-200 px-4 md:px-8 py-4 shadow-sm flex-shrink-0">
           <div className="flex items-center justify-between">
             <h2 className={`text-lg md:text-2xl font-bold text-gray-800 ${isMobile ? 'ml-12' : ''}`}>
-              CogniLab - KRRAX-JAM Inc
+              CogniLab - {LAB_NAME}
             </h2>
             <div className="flex items-center gap-2 md:gap-4">
               <div className="text-right hidden sm:block">

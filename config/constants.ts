@@ -1,5 +1,5 @@
 /**
- * CogniLab - KRRAX-JAM Inc Laboratory Information System Configuration
+ * CogniLab - Laboratory Information System of Precisa Medical Laboratory: configuration
  * Contains all static configurations for the CogniLab application
  */
 
@@ -41,6 +41,9 @@ export const DOCTOR_SPECIALIZATIONS: { name: string; sections: string[] }[] = [
  * "Baliwag" is the official spelling since the city conversion (RA 11929, 2022);
  * older sources spell it "Baliuag".
  */
+/** The laboratory that uses CogniLab (shown in headers, reports and the login page). */
+export const LAB_NAME = 'Precisa Medical Laboratory';
+
 export const SERVICE_AREA = {
   city: 'Baliwag City',
   province: 'Bulacan',

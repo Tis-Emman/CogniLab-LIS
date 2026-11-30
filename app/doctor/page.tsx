@@ -15,6 +15,7 @@ import {
 } from '@/components/LabReport';
 import { DoctorNotesPanel } from '@/components/DoctorNotes';
 import { DoctorNote, fetchDoctorNotes } from '@/lib/doctorNotes';
+import { LAB_NAME } from '@/config/constants';
 
 interface RequestedTest { section: string; test_name: string }
 
@@ -443,7 +444,7 @@ export default function DoctorDashboardPage() {
                         <div ref={printRef} className="overflow-x-auto bg-white rounded-lg border border-gray-200">
                           {/* Shown only on the printout */}
                           <div className="hidden print:block p-4 border-b border-gray-300 text-sm">
-                            <p className="font-bold text-base">CogniLab — KRRAX-JAM Inc. Laboratory</p>
+                            <p className="font-bold text-base">{LAB_NAME}</p>
                             <p>Patient: <b>{r.patient_name}</b></p>
                             <p>Requesting physician: {doctor.full_name}</p>
                             <p>Requested: {fmt(r.created_at)} · Printed: {fmt(new Date().toISOString())}</p>

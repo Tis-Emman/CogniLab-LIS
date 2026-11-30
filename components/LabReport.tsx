@@ -7,6 +7,7 @@
 
 import React, { forwardRef, useEffect, useState } from "react";
 import { formatLicense } from "@/lib/userInput";
+import { LAB_NAME, SERVICE_AREA } from "@/config/constants";
 
 const DROPDOWN_TESTS = [
   "ABO Blood Typing","Rh Typing","Crossmatching","Antibody Screening",
@@ -169,10 +170,10 @@ export const LabReportDocument = forwardRef<HTMLDivElement, LabReportDocumentPro
           {/* ── HEADER ── */}
           <div style={{ borderBottom: "2px solid #000", paddingBottom: "10px", marginBottom: "8px" }}>
             <div style={{ display: "flex", alignItems: "center", gap: "14px" }}>
-              <img src="/images/logo.png" alt="CogniLab Logo" style={{ height: "56px", width: "auto", objectFit: "contain" }} onError={(e) => { (e.target as HTMLImageElement).style.display = "none"; }} />
+              <img src="/images/logo.png" alt={`${LAB_NAME} logo`} style={{ height: "56px", width: "auto", objectFit: "contain" }} onError={(e) => { (e.target as HTMLImageElement).style.display = "none"; }} />
               <div>
-                <div style={{ fontSize: "18pt", fontWeight: "900", letterSpacing: "0.5px", fontFamily: "Arial, sans-serif" }}>CogniLab</div>
-                <div style={{ fontSize: "9pt", color: "#444", fontFamily: "Arial, sans-serif" }}>KRRAX-JAM Inc · Professional Medical Testing Services</div>
+                <div style={{ fontSize: "18pt", fontWeight: "900", letterSpacing: "0.5px", fontFamily: "Arial, sans-serif" }}>{LAB_NAME}</div>
+                <div style={{ fontSize: "9pt", color: "#444", fontFamily: "Arial, sans-serif" }}>{SERVICE_AREA.city}, {SERVICE_AREA.province} · Professional Medical Testing Services</div>
               </div>
               <div style={{ marginLeft: "auto", textAlign: "right", fontSize: "8.5pt", fontFamily: "Arial, sans-serif" }}>
                 <div style={{ fontWeight: "bold" }}>Lab. Number: {report.patientId}</div>

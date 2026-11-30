@@ -6,6 +6,7 @@ import { fetchBilling, updateBillingStatus, deleteBilling, logActivity } from '@
 import { useAuth } from '@/lib/authContext';
 import { supabase } from '@/lib/supabaseClient';
 import { useBusy } from '@/components/BusyProvider';
+import { LAB_NAME } from '@/config/constants';
 
 interface BillingRecord {
   id: string;
@@ -170,7 +171,7 @@ export default function BillingPage() {
   @media print{.actions{display:none} body{padding:0} th{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
 </style></head><body>
 <div class="actions"><button onclick="window.print()">Print / Save as PDF</button></div>
-<h1>CogniLab &middot; KRRAX-JAM Inc &mdash; Billing Report</h1>
+<h1>${esc(LAB_NAME)} &mdash; Billing Report</h1>
 <div class="sub">Generated ${esc(generated)} by ${esc(user?.full_name || 'Unknown User')} &middot; Filter: ${esc(filterLabel())}</div>
 <div class="summary">
   <div class="box">Records<b>${rows.length}</b></div>
