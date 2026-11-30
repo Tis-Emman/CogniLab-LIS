@@ -35,6 +35,8 @@ import { supabase } from "@/lib/supabaseClient";
 import { useAuth } from "@/lib/authContext";
 import { logActivity } from "@/lib/database";
 import { useBusy } from '@/components/BusyProvider';
+import { LabReportDocument, ReportData, Signatory, PATHOLOGIST, formatReportDateTime } from '@/components/LabReport';
+import { fetchPathologist, fetchSignatureImages } from '@/lib/signatures';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -50,6 +52,10 @@ interface TestResult {
   date_created: string;
   correction_note?: string | null;
   created_by?: string | null;
+  patient_id?: string | null;
+  test_request_id?: string | null;
+  created_at?: string;
+  received_at?: string | null;
 }
 
 interface QualityCheck {
@@ -146,34 +152,6 @@ const formatDateTime = (iso: string) =>
 
 // ─── QC Checklist items ───────────────────────────────────────────────────────
 
-
-// ─── Report-style helpers for QC preview ─────────────────────────────────────
-
-function getAbnormalStatusQC(val: string, ref: string): "high" | "low" | "normal" | null {
-  const num = parseFloat(val);
-  if (isNaN(num) || !ref) return null;
-  const ltMatch = ref.match(/^[<≤]\s*([\d.]+)/);
-  const gtMatch = ref.match(/^[>≥]\s*([\d.]+)/);
-  const rangeMatch = ref.match(/([\d.]+)\s*[-–]\s*([\d.]+)/);
-  if (ltMatch) { const max = parseFloat(ltMatch[1]); return num > max ? "high" : "normal"; }
-  if (gtMatch) { const min = parseFloat(gtMatch[1]); return num < min ? "low" : "normal"; }
-  if (rangeMatch) {
-    const min = parseFloat(rangeMatch[1]), max = parseFloat(rangeMatch[2]);
-    if (num < min) return "low";
-    if (num > max) return "high";
-    return "normal";
-  }
-  return null;
-}
-
-function groupBySectionQC(results: any[]) {
-  const map: Record<string, any[]> = {};
-  for (const r of results) {
-    if (!map[r.section]) map[r.section] = [];
-    map[r.section].push(r);
-  }
-  return map;
-}
 
 const QC_CHECKLIST = [
   { id: "patient_name_id",      label: "Patient Name & ID",       optionA: "Correct",   optionB: "Incorrect",        passOption: "Correct" },
@@ -570,6 +548,9 @@ export default function QualityCheckingPage() {
   // Patient info modal
   const [showPatientInfo, setShowPatientInfo] = useState(false);
   const [showLabReport, setShowLabReport] = useState(false);
+  // Same report as Report Generation (components/LabReport), built when the preview opens
+  const [qcPreview, setQcPreview] = useState<{ report: ReportData; encoder: Signatory | null; qc: Signatory | null; pathologist: Signatory } | null>(null);
+  const [qcPreviewLoading, setQcPreviewLoading] = useState(false);
   const [patients, setPatients] = useState<any[]>([]);
   const [testRequests, setTestRequests] = useState<any[]>([]);
 
@@ -791,6 +772,75 @@ export default function QualityCheckingPage() {
     "w-full px-4 py-2 border border-gray-300 rounded-lg text-gray-800 focus:ring-2 focus:ring-[#3B6255] focus:border-transparent outline-none transition bg-white";
 
   // ─────────────────────────────────────────────────────────────────────────────
+  // ── Lab report preview: the exact format of the printed report (as a draft) ──
+  const openLabReportPreview = async () => {
+    if (!selectedResult) return;
+    setShowLabReport(true);
+    setQcPreview(null);
+    setQcPreviewLoading(true);
+    try {
+      const sameName = (a?: string | null, b?: string | null) => (a || "").trim().toLowerCase() === (b || "").trim().toLowerCase();
+      // Results on the same test request (else the same patient)
+      const rows = testResults.filter((r) =>
+        selectedResult.test_request_id
+          ? r.test_request_id === selectedResult.test_request_id
+          : selectedResult.patient_id ? r.patient_id === selectedResult.patient_id : sameName(r.patient_name, selectedResult.patient_name));
+      const patient = patients.find((pt) => (selectedResult.patient_id && pt.id === selectedResult.patient_id)
+        || sameName(`${pt.first_name} ${pt.last_name}`, selectedResult.patient_name));
+      const request = testRequests.find((tr) => tr.id === selectedResult.test_request_id);
+      const byTime = (r: TestResult) => new Date(r.created_at || r.date_created).getTime();
+      const earliest = [...rows].sort((x, y) => byTime(x) - byTime(y))[0];
+      const dateRequested = request?.created_at
+        ? formatReportDateTime(new Date(request.created_at))
+        : earliest?.created_at ? formatReportDateTime(new Date(earliest.created_at)) : "";
+      const report: ReportData = {
+        patientId: patient?.patient_id_no || "N/A",
+        patientName: patient
+          ? `${patient.last_name.toUpperCase()}, ${patient.first_name.toUpperCase()}${patient.middle_name ? " " + patient.middle_name.toUpperCase() : ""}`
+          : selectedResult.patient_name.toUpperCase(),
+        age: patient?.age ?? "",
+        sex: (patient?.sex || "").toUpperCase(),
+        birthdate: patient?.birthdate
+          ? new Date(patient.birthdate).toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", year: "numeric" })
+          : "N/A",
+        municipality: patient?.municipality || "",
+        province: patient?.province || "",
+        address: patient
+          ? [patient.address_house_no, patient.address_street, patient.address_barangay, patient.municipality, patient.province].filter(Boolean).join(", ")
+          : "",
+        physician: request?.requesting_physician?.trim() || "N/A",
+        dateRequested,
+        dateReceived: earliest?.received_at ? formatReportDateTime(new Date(earliest.received_at)) : dateRequested,
+        tests: rows.map((r) => ({ section: r.section || "GENERAL", name: r.test_name, result: r.result_value, referenceRange: r.reference_range, unit: r.unit })),
+        billingStatus: "paid",
+        dateReleased: "",
+      };
+
+      // Signatories as they would print: the encoder, and you as the quality checker
+      const { data: staff } = await supabase.from("users").select("id, full_name, email, signatory_name, license_no, signature_file");
+      const { images } = await fetchSignatureImages();
+      const toSignatory = (u: any, fallbackName: string): Signatory => ({
+        id: u?.id || fallbackName,
+        displayName: u?.signatory_name || u?.full_name || fallbackName,
+        license: u?.license_no || "",
+        signatureFile: u?.signature_file || "",
+        signatureImage: u ? images[u.id] || null : null,
+      });
+      const encoderName = selectedResult.created_by || request?.created_by || "";
+      const encoderRow = (staff || []).find((u: any) => sameName(u.full_name, encoderName) || sameName(u.email, encoderName) || u.id === encoderName);
+      const meRow = (staff || []).find((u: any) => u.id === user?.id);
+      const { pathologist: pth } = await fetchPathologist();
+      setQcPreview({
+        report,
+        encoder: encoderName ? toSignatory(encoderRow, encoderName) : null,
+        qc: user ? toSignatory(meRow, user.full_name) : null,
+        pathologist: { id: "pathologist", displayName: pth.name || PATHOLOGIST.displayName, license: pth.license, signatureFile: pth.signatureFile || "", signatureImage: pth.signatureImage },
+      });
+    } finally {
+      setQcPreviewLoading(false);
+    }
+  };
+
   // Block access for MedTechs (non-senior) — checked here (after all hooks)
   // to comply with React's Rules of Hooks (no early returns before hook calls).
   if (!isSeniorOrAbove(user)) {
@@ -926,109 +976,32 @@ export default function QualityCheckingPage() {
                 <X className="w-5 h-5" />
               </button>
             </div>
-            {/* Report Content */}
-            <div className="overflow-y-auto flex-1 bg-gray-100">
-              {(() => {
-                const patientAllResults = testResults.filter(
-                  (r) => r.patient_name.toLowerCase() === selectedResult.patient_name.toLowerCase()
-                );
-                if (patientAllResults.length === 0) return (
-                  <div className="p-8 text-center text-gray-400">
-                    <FileText className="w-8 h-8 mx-auto mb-2 opacity-30" />
-                    <p className="text-sm">No results on record for this patient.</p>
-                  </div>
-                );
-                const grouped = groupBySectionQC(patientAllResults);
-                return (
-                  <div style={{ maxWidth: "850px", margin: "32px auto", background: "#fff", boxShadow: "0 4px 24px rgba(0,0,0,0.12)", borderRadius: "4px", fontFamily: "'Times New Roman', Times, serif", fontSize: "10pt", color: "#000", padding: "48px 56px", minHeight: "1000px" }}>
-                    {/* Mini header */}
-                    <div style={{ borderBottom: "2px solid #000", paddingBottom: "8px", marginBottom: "8px", fontFamily: "Arial, sans-serif" }}>
-                      <div style={{ fontSize: "16pt", fontWeight: "900" }}>CogniLab</div>
-                      <div style={{ fontSize: "8.5pt", color: "#555" }}>KRRAX-JAM Inc · Professional Medical Testing Services</div>
-                    </div>
-                    {/* Patient row */}
-                    <div style={{ fontSize: "8.5pt", fontFamily: "Arial, sans-serif", marginBottom: "8px", paddingBottom: "6px", borderBottom: "1px solid #aaa" }}>
-                      <span style={{ color: "#555" }}>Patient: </span>
-                      <strong>{selectedResult.patient_name.toUpperCase()}</strong>
-                    </div>
-                    {/* Table */}
-                    <table style={{ width: "100%", borderCollapse: "collapse", fontFamily: "Arial, sans-serif", fontSize: "9pt", marginBottom: "10px" }}>
-                      <thead>
-                        <tr style={{ borderBottom: "1.5px solid #000", borderTop: "1.5px solid #000" }}>
-                          <th style={{ textAlign: "left",   padding: "4px 6px", fontWeight: "bold", width: "42%" }}>Test Name</th>
-                          <th style={{ textAlign: "center", padding: "4px 6px", fontWeight: "bold", width: "16%" }}>Result</th>
-                          <th style={{ textAlign: "center", padding: "4px 6px", fontWeight: "bold", width: "28%" }}>Normal Range</th>
-                          <th style={{ textAlign: "center", padding: "4px 6px", fontWeight: "bold", width: "14%" }}>Units</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {Object.entries(grouped).map(([section, rows]: [string, any[]]) => (
-                          <React.Fragment key={`sec-${section}`}>
-                            <tr>
-                              <td colSpan={4} style={{ paddingTop: "10px", paddingBottom: "3px", paddingLeft: "4px", fontWeight: "bold", fontSize: "9.5pt", borderBottom: "1px solid #bbb" }}>
-                                {section}
-                              </td>
-                            </tr>
-                            {rows.map((r: any) => {
-                              const isCurrent = r.id === selectedResult.id;
-                              const isMultiline = r.result_value?.includes("\n");
-                              const abnormal = !isMultiline ? getAbnormalStatusQC(r.result_value, r.reference_range) : null;
-                              const isHigh = abnormal === "high";
-                              const isLow  = abnormal === "low";
-                              const resultColor = isHigh ? "#dc2626" : isLow ? "#2563eb" : "inherit";
-                              const arrow = isHigh ? " ↑" : isLow ? " ↓" : "";
-                              if (isMultiline) {
-                                const lines = r.result_value.split("\n");
-                                return (
-                                  <React.Fragment key={`gh-${r.id}`}>
-                                    <tr style={{ background: isCurrent ? "#fefce8" : "transparent" }}>
-                                      <td colSpan={4} style={{ paddingLeft: "10px", paddingTop: "6px", paddingBottom: "2px", fontWeight: "bold", fontSize: "9pt", color: isCurrent ? "#92400e" : "#333" }}>
-                                        {isCurrent && <Eye className="w-3.5 h-3.5 inline -mt-0.5 mr-1" />}{r.test_name}
-                                      </td>
-                                    </tr>
-                                    {lines.map((line: string, li: number) => {
-                                      const colonIdx = line.indexOf(":");
-                                      const subLabel = colonIdx !== -1 ? line.slice(0, colonIdx).trim() : line;
-                                      const subVal   = colonIdx !== -1 ? line.slice(colonIdx + 1).trim() : "";
-                                      return (
-                                        <tr key={`sub-${r.id}-${li}`} style={{ borderBottom: "1px solid #f0f0f0", background: isCurrent ? "#fefce8" : "transparent" }}>
-                                          <td style={{ paddingLeft: "20px", paddingTop: "3px", paddingBottom: "3px" }}>{subLabel}</td>
-                                          <td style={{ textAlign: "center", paddingTop: "3px", paddingBottom: "3px" }}>{subVal}</td>
-                                          <td></td>
-                                          <td style={{ textAlign: "center", color: "#777" }}>{r.unit || ""}</td>
-                                        </tr>
-                                      );
-                                    })}
-                                  </React.Fragment>
-                                );
-                              }
-                              return (
-                                <tr key={r.id} style={{ borderBottom: "1px solid #efefef", background: isCurrent ? "#fefce8" : "transparent" }}>
-                                  <td style={{ paddingLeft: "10px", paddingTop: "4px", paddingBottom: "4px", color: isCurrent ? "#92400e" : "inherit" }}>
-                                    {isCurrent && <Eye className="w-3.5 h-3.5 inline -mt-0.5 mr-1" />}{r.test_name}
-                                  </td>
-                                  <td style={{ textAlign: "center", fontWeight: (isHigh || isLow) ? "700" : "normal", color: resultColor }}>
-                                    {r.result_value}{arrow}
-                                  </td>
-                                  <td style={{ textAlign: "center", color: "#555", fontSize: "8.5pt" }}>{r.reference_range || ""}</td>
-                                  <td style={{ textAlign: "center", color: "#777", fontSize: "8.5pt" }}>{r.unit || ""}</td>
-                                </tr>
-                              );
-                            })}
-                          </React.Fragment>
-                        ))}
-                      </tbody>
-                    </table>
-                    {/* Legend */}
-                    <div style={{ borderTop: "1px solid #ccc", paddingTop: "5px", fontFamily: "Arial, sans-serif", fontSize: "7.5pt", color: "#555", display: "flex", gap: "16px" }}>
-                      <strong>LEGEND:</strong>
-                      <span style={{ color: "#dc2626" }}>↑ High</span>
-                      <span style={{ color: "#2563eb" }}>↓ Low</span>
-                      <span className="inline-flex items-center gap-1"><Eye className="w-3.5 h-3.5" />Currently reviewing</span>
-                    </div>
-                  </div>
-                );
-              })()}
+            {/* Report Content: same component as Report Generation and the Doctor portal */}
+            <div className="overflow-y-auto flex-1 bg-gray-100 p-4 md:p-6">
+              {qcPreviewLoading || !qcPreview ? (
+                <div className="flex items-center justify-center py-16 text-gray-500 text-sm gap-2">
+                  <Loader className="w-5 h-5 animate-spin" /> Building the report preview…
+                </div>
+              ) : qcPreview.report.tests.length === 0 ? (
+                <div className="p-8 text-center text-gray-400">
+                  <FileText className="w-8 h-8 mx-auto mb-2 opacity-30" />
+                  <p className="text-sm">No results on record for this request.</p>
+                </div>
+              ) : (
+                <>
+                  <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 mb-3 flex items-center gap-2">
+                    <Eye className="w-4 h-4 flex-shrink-0" />
+                    Reviewing <strong>{selectedResult.test_name}</strong>. This is how the released report will look; signatures and the release date are added at Save &amp; Release.
+                  </p>
+                  <LabReportDocument
+                    report={qcPreview.report}
+                    encoder={qcPreview.encoder}
+                    qualityChecker={qcPreview.qc}
+                    pathologist={qcPreview.pathologist}
+                    draft
+                  />
+                </>
+              )}
             </div>
             {/* Footer */}
             <div className="px-8 py-4 border-t border-gray-200 bg-gray-50 flex items-center justify-between shrink-0">
@@ -1352,7 +1325,7 @@ export default function QualityCheckingPage() {
 
             {/* Lab Report Preview — button triggers modal */}
             <button
-              onClick={() => setShowLabReport(true)}
+              onClick={openLabReportPreview}
               className="w-full flex items-center justify-center gap-2 px-4 py-3 bg-blue-500 hover:bg-blue-600 text-white text-sm font-semibold rounded-lg shadow transition"
             >
               <FileText className="w-4 h-4" />
