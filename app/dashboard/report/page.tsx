@@ -5,6 +5,7 @@ import { Eye, Printer, FlaskConical, CheckSquare, Square, Save, FileDown, AlertT
 import { useReactToPrint } from "react-to-print";
 import { fetchTestResults, fetchPatients, fetchBilling, releaseTestResults } from "@/lib/database";
 import { fetchPathologist, fetchSignatureImages } from "@/lib/signatures";
+import { formatLicense } from "@/lib/userInput";
 import { useAuth } from "@/lib/authContext";
 import { isSeniorMedtech } from "@/lib/roles";
 import { supabase } from "@/lib/supabaseClient";
@@ -946,7 +947,7 @@ export default function PrintReportPage() {
                       <div key={label}>
                         <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide">{label}</p>
                         <p className="text-sm font-bold text-gray-800">{m?.displayName || "—"}</p>
-                        <p className="text-xs text-gray-500">{m?.license}{!hasSignature(m) ? " · no signature image" : ""}</p>
+                        <p className="text-xs text-gray-500">{formatLicense(m?.license)}{!hasSignature(m) ? " · no signature image" : ""}</p>
                       </div>
                     ))}
                     {releaseBatches > 1 && (
@@ -959,7 +960,7 @@ export default function PrintReportPage() {
                 <div className="p-3 rounded-lg bg-gray-50 border border-gray-200">
                   <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1">Pathologist</p>
                   <p className="text-sm font-bold text-gray-800">{pathologist.displayName}</p>
-                  <p className="text-xs text-gray-400">{pathologist.license}</p>
+                  <p className="text-xs text-gray-400">{formatLicense(pathologist.license)}</p>
                 </div>
 
                 {/* Junior MedTech — auto from test_requests.created_by */}
@@ -968,7 +969,7 @@ export default function PrintReportPage() {
                   {medtech1 && !medtech1Manual ? (
                     <>
                       <p className="text-sm font-bold text-gray-800">{medtech1.displayName}</p>
-                      <p className="text-xs text-gray-400">{medtech1.license}</p>
+                      <p className="text-xs text-gray-400">{formatLicense(medtech1.license)}</p>
                     </>
                   ) : (
                     <>
@@ -997,7 +998,7 @@ export default function PrintReportPage() {
                   {medtech2 && !medtech2Manual ? (
                     <>
                       <p className="text-sm font-bold text-gray-800">{medtech2.displayName}</p>
-                      <p className="text-xs text-gray-400">{medtech2.license}</p>
+                      <p className="text-xs text-gray-400">{formatLicense(medtech2.license)}</p>
                     </>
                   ) : (
                     <>

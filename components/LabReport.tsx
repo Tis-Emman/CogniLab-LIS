@@ -6,6 +6,7 @@
  */
 
 import React, { forwardRef, useEffect, useState } from "react";
+import { formatLicense } from "@/lib/userInput";
 
 const DROPDOWN_TESTS = [
   "ABO Blood Typing","Rh Typing","Crossmatching","Antibody Screening",
@@ -403,7 +404,7 @@ function SignatureBlock({ name, license, role, signatureFile, signatureImage, pl
       </div>
       <div style={{ borderTop: "1px solid #000", paddingTop: "4px" }}></div>
       <div style={{ fontWeight: "bold", fontSize: "8.5pt" }}>{name || "—"}</div>
-      <div style={{ color: "#555", fontSize: "7.5pt" }}>{license}</div>
+      <div style={{ color: "#555", fontSize: "7.5pt" }}>{formatLicense(license)}</div>
       <div style={{ fontWeight: "bold", fontSize: "7.5pt", marginTop: "2px", textTransform: "uppercase" }}>{role}</div>
     </div>
   );

@@ -1,13 +1,17 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { Plus, Edit2, Trash2, Lock, Shield, Loader, PenLine, AlertTriangle, CheckCircle2, Save, KeyRound, Eye, EyeOff, X, Check, User, XCircle } from 'lucide-react';
+import { Plus, Edit2, Trash2, Lock, Shield, Loader, PenLine, AlertTriangle, CheckCircle2, Save, KeyRound, Eye, EyeOff, X, Check, XCircle, Wand2, Copy } from 'lucide-react';
 import { fetchUsers, updateUser, logActivity } from '@/lib/database';
 import { roleLabel } from '@/lib/roles';
 import { createStaffAccount, deleteStaffAccount, resetStaffPassword } from '@/lib/adminApi';
 import { useAuth } from '@/lib/authContext';
 import { ADMIN_DEPARTMENT, LAB_DEPARTMENTS, isValidDepartment } from '@/config/constants';
 import SignatureUpload from '@/components/SignatureUpload';
+import {
+  CREDENTIALS, cleanNameInput, credentialsIn, formatLicense, generatePassword, isValidEmail,
+  isValidLicense, licenseExpiryStatus, licenseInput, passwordProblem, printedName, tidyName, LICENSE_DIGITS,
+} from '@/lib/userInput';
 import {
   PathologistSettings, fetchPathologist, fetchSignatureImages, fetchSignatureStatus,
   removeUserSignature, saveUserSignature, savePathologist,
@@ -28,6 +32,7 @@ interface User {
   encryption_key: string;
   signatory_name?: string | null;
   license_no?: string | null;
+  license_expiry?: string | null;
   signature_file?: string | null;
 }
 
@@ -47,6 +52,11 @@ const EMPTY_FORM = {
   department: '',
   signatory_name: '',
   license_no: '',
+  license_expiry: '',
+  /** Credentials ticked for the printed name */
+  credentials: ['RMT'] as string[],
+  /** True once the printed name was typed by hand (then it isn't auto-filled anymore) */
+  printedEdited: false,
 };
 
 const fmtDate = (iso?: string) =>
@@ -61,6 +71,8 @@ export default function UserManagementPage() {
   const { user: me } = useAuth();
   const runBusy = useBusy();
   const [tempPassword, setTempPassword] = useState('');
+  const [showTempPassword, setShowTempPassword] = useState(false);
+  const [copied, setCopied] = useState(false);
   const [pageError, setPageError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -110,13 +122,40 @@ export default function UserManagementPage() {
     setPathForm({ name: p.name, license: p.license, image: p.signatureImage, imageChanged: false });
   };
 
+  // ── Live input checks ─────────────────────────────────────────────────────
+  const emailIssue = (v: string): string | null => {
+    const e = v.trim().toLowerCase();
+    if (!e) return 'Email is required';
+    if (!isValidEmail(e)) return 'Enter a valid email, e.g. name@cognilab.com';
+    const other = users.find((u) => u.email?.toLowerCase() === e && u.id !== editingId);
+    return other ? `Already used by ${other.full_name}` : null;
+  };
+  const licenseIssue = (v: string): string | null => {
+    if (!v) return null; // optional, but warned about in the users list
+    if (!isValidLicense(v)) return `The PRC license number has ${LICENSE_DIGITS} digits (you entered ${v.length})`;
+    const other = users.find((u) => u.license_no === v && u.id !== editingId);
+    return other ? `Already used by ${other.full_name}` : null;
+  };
+  /** Full name changes keep the printed name in step until it's edited by hand */
+  const setFullName = (full_name: string) =>
+    setFormData((f) => ({ ...f, full_name, signatory_name: f.printedEdited ? f.signatory_name : printedName(full_name, f.credentials) }));
+  const toggleCredential = (c: string) =>
+    setFormData((f) => {
+      const credentials = f.credentials.includes(c) ? f.credentials.filter((x) => x !== c) : CREDENTIALS.filter((x) => x === c || f.credentials.includes(x));
+      return { ...f, credentials, signatory_name: f.printedEdited ? f.signatory_name : printedName(f.full_name, credentials) };
+    });
+
   const validateForm = () => {
     const newErrors: Record<string, string> = {};
-    if (!formData.full_name.trim()) newErrors.full_name = 'Full name is required';
-    if (!formData.email.trim()) newErrors.email = 'Email is required';
+    if (!tidyName(formData.full_name)) newErrors.full_name = 'Full name is required';
+    const emailProblem = emailIssue(formData.email);
+    if (emailProblem) newErrors.email = emailProblem;
+    const licenseProblem = licenseIssue(formData.license_no);
+    if (isStaffRole(formData.role) && licenseProblem) newErrors.license_no = licenseProblem;
     if (!formData.department.trim()) newErrors.department = 'Department is required';
     else if (!isValidDepartment(formData.role, formData.department)) newErrors.department = 'Choose a department from the list';
-    if (!editingId && tempPassword.length < 8) newErrors.tempPassword = 'Temporary password must be at least 8 characters';
+    const pwProblem = !editingId ? passwordProblem(tempPassword) : null;
+    if (pwProblem) newErrors.tempPassword = pwProblem;
     if (editingId && editingId === me?.id) {
       const original = users.find((u) => u.id === editingId);
       if (original && original.role !== formData.role) newErrors.role = "You can't change your own role";
@@ -148,13 +187,14 @@ export default function UserManagementPage() {
       if (editingId) {
         // Email is the login and can't be changed here (it would break the sign-in)
         await updateUser(editingId, {
-          full_name: formData.full_name.trim(),
+          full_name: tidyName(formData.full_name),
           role: formData.role,
           department: formData.department,
           ...(staff
             ? {
                 signatory_name: formData.signatory_name.trim() || null,
-                license_no: formData.license_no.trim() || null,
+                license_no: formData.license_no || null,
+                license_expiry: formData.license_expiry || null,
                 // A new upload (or removal) replaces the old public file
                 ...(formSig.changed ? { signature_file: null } : {}),
               }
@@ -165,18 +205,19 @@ export default function UserManagementPage() {
       } else {
         // Creates the login too (temporary password, changed on first sign-in)
         const res = await createStaffAccount({
-          full_name: formData.full_name.trim(),
-          email: formData.email.trim(),
+          full_name: tidyName(formData.full_name),
+          email: formData.email.trim().toLowerCase(),
           role: formData.role,
           department: formData.department,
           password: tempPassword,
         });
         const newId: string | undefined = res?.user?.id;
         if (staff && newId) {
-          if (formData.signatory_name.trim() || formData.license_no.trim()) {
+          if (formData.signatory_name.trim() || formData.license_no || formData.license_expiry) {
             await updateUser(newId, {
               signatory_name: formData.signatory_name.trim() || null,
-              license_no: formData.license_no.trim() || null,
+              license_no: formData.license_no || null,
+              license_expiry: formData.license_expiry || null,
             });
           }
           await applySignature(newId, formData.full_name.trim(), false);
@@ -211,6 +252,9 @@ export default function UserManagementPage() {
       department: user.role === 'admin' ? ADMIN_DEPARTMENT : user.department || '',
       signatory_name: user.signatory_name || '',
       license_no: user.license_no || '',
+      license_expiry: user.license_expiry || '',
+      credentials: credentialsIn(user.signatory_name),
+      printedEdited: !!user.signatory_name && user.signatory_name !== printedName(user.full_name, credentialsIn(user.signatory_name)),
     });
     setErrors({});
     setEditingId(user.id);
@@ -247,7 +291,8 @@ export default function UserManagementPage() {
 
   const submitReset = async () => {
     if (!resetFor) return;
-    if (resetPassword.length < 8) { setResetError('The temporary password must be at least 8 characters.'); return; }
+    const pwIssue = passwordProblem(resetPassword);
+    if (pwIssue) { setResetError(`Temporary password: ${pwIssue.toLowerCase()}.`); return; }
     setResetBusy(true);
     setResetError(null);
     try {
@@ -378,9 +423,11 @@ export default function UserManagementPage() {
                 <input
                   type="text"
                   value={formData.full_name}
-                  onChange={(e) => setFormData({ ...formData, full_name: e.target.value })}
+                  onChange={(e) => setFullName(cleanNameInput(e.target.value))}
+                  onBlur={() => setFullName(tidyName(formData.full_name))}
                   className={inputCls(errors.full_name)}
-                  placeholder="Enter full name"
+                  placeholder="e.g. Ryza R. Alvaran"
+                  autoComplete="off"
                 />
                 {errors.full_name && <p className="text-red-500 text-sm mt-1">{errors.full_name}</p>}
               </div>
@@ -394,11 +441,14 @@ export default function UserManagementPage() {
                   value={formData.email}
                   readOnly={!!editingId}
                   title={editingId ? "The email is the login and can't be changed here" : undefined}
-                  onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                  className={inputCls(errors.email)}
-                  placeholder="user@lis.com"
+                  onChange={(e) => setFormData({ ...formData, email: e.target.value.replace(/\s/g, '').toLowerCase() })}
+                  className={inputCls(errors.email || (!editingId && formData.email ? emailIssue(formData.email) ?? undefined : undefined))}
+                  placeholder="name@cognilab.com"
+                  autoComplete="off"
                 />
-                {errors.email && <p className="text-red-500 text-sm mt-1">{errors.email}</p>}
+                {(errors.email || (!editingId && formData.email && emailIssue(formData.email))) && (
+                  <p className="text-red-500 text-sm mt-1">{errors.email || emailIssue(formData.email)}</p>
+                )}
               </div>
 
               <div>
@@ -457,17 +507,48 @@ export default function UserManagementPage() {
                   <label className="block text-sm font-semibold text-gray-700 mb-2">
                     Temporary Password <span className="text-red-500">*</span>
                   </label>
-                  <input
-                    type="password"
-                    autoComplete="new-password"
-                    value={tempPassword}
-                    onChange={(e) => setTempPassword(e.target.value)}
-                    placeholder="Min. 8 characters"
-                    className={inputCls(errors.tempPassword)}
-                  />
+                  <div className="flex gap-2">
+                    <div className="relative flex-1">
+                      <input
+                        type={showTempPassword ? 'text' : 'password'}
+                        autoComplete="new-password"
+                        value={tempPassword}
+                        onChange={(e) => { setTempPassword(e.target.value.replace(/\s/g, '')); setCopied(false); }}
+                        placeholder="8+ characters, letters and numbers"
+                        className={`${inputCls(errors.tempPassword)} pr-10`}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowTempPassword((v) => !v)}
+                        className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-gray-500 hover:text-gray-700"
+                        aria-label={showTempPassword ? 'Hide password' : 'Show password'}
+                      >
+                        {showTempPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      </button>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => { setTempPassword(generatePassword()); setShowTempPassword(true); setCopied(false); }}
+                      className="px-3 rounded-lg border border-[#3B6255] text-[#3B6255] text-sm font-semibold hover:bg-[#F0F4F1] flex items-center gap-1"
+                      title="Generate a strong temporary password"
+                    >
+                      <Wand2 className="w-4 h-4" /> Generate
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!tempPassword}
+                      onClick={async () => { try { await navigator.clipboard.writeText(tempPassword); setCopied(true); } catch { setCopied(false); } }}
+                      className="px-3 rounded-lg border border-gray-300 text-gray-700 text-sm font-semibold hover:bg-gray-50 disabled:opacity-50 flex items-center gap-1"
+                      title="Copy the password"
+                    >
+                      {copied ? <Check className="w-4 h-4 text-green-600" /> : <Copy className="w-4 h-4" />}
+                    </button>
+                  </div>
                   {errors.tempPassword
                     ? <p className="text-red-500 text-sm mt-1">{errors.tempPassword}</p>
-                    : <p className="text-xs text-gray-500 mt-1">Creates their login. They must change it on first sign-in.</p>}
+                    : tempPassword && passwordProblem(tempPassword)
+                      ? <p className="text-amber-700 text-xs mt-1">{passwordProblem(tempPassword)}</p>
+                      : <p className="text-xs text-gray-500 mt-1">Creates their login. They must change it on first sign-in.</p>}
                 </div>
               )}
             </div>
@@ -479,24 +560,67 @@ export default function UserManagementPage() {
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                   <div className="space-y-4">
                     <div>
-                      <label className="block text-sm font-semibold text-gray-700 mb-2">Printed Name</label>
+                      <label className="block text-sm font-semibold text-gray-700 mb-2">Credentials</label>
+                      <div className="flex flex-wrap gap-2">
+                        {CREDENTIALS.map((c) => (
+                          <label key={c} className={`px-3 py-1.5 rounded-full border text-sm font-semibold cursor-pointer select-none ${formData.credentials.includes(c) ? 'bg-[#3B6255] text-white border-[#3B6255]' : 'bg-white text-gray-700 border-gray-300 hover:border-[#3B6255]'}`}>
+                            <input type="checkbox" className="sr-only" checked={formData.credentials.includes(c)} onChange={() => toggleCredential(c)} />
+                            {c}
+                          </label>
+                        ))}
+                      </div>
+                    </div>
+                    <div>
+                      <label className="block text-sm font-semibold text-gray-700 mb-2">Printed Name (on reports)</label>
                       <input
                         type="text"
                         value={formData.signatory_name}
-                        onChange={(e) => setFormData({ ...formData, signatory_name: e.target.value })}
+                        onChange={(e) => setFormData({ ...formData, signatory_name: e.target.value.replace(/\s{2,}/g, ' '), printedEdited: true })}
                         placeholder="e.g. Ryza R. Alvaran, RMT"
                         className={inputCls()}
                       />
+                      <p className="text-xs text-gray-500 mt-1">
+                        {formData.printedEdited
+                          ? <>Edited by hand. <button type="button" className="text-[#3B6255] font-semibold underline" onClick={() => setFormData((f) => ({ ...f, printedEdited: false, signatory_name: printedName(f.full_name, f.credentials) }))}>Use the suggested name</button></>
+                          : 'Filled in from the full name and the credentials ticked above.'}
+                      </p>
                     </div>
-                    <div>
-                      <label className="block text-sm font-semibold text-gray-700 mb-2">License No.</label>
-                      <input
-                        type="text"
-                        value={formData.license_no}
-                        onChange={(e) => setFormData({ ...formData, license_no: e.target.value })}
-                        placeholder="e.g. Lic. #0008"
-                        className={inputCls()}
-                      />
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <div>
+                        <label className="block text-sm font-semibold text-gray-700 mb-2">PRC License No.</label>
+                        <div className={`flex items-center border rounded-lg bg-white focus-within:ring-2 focus-within:ring-[#3B6255] ${errors.license_no || (formData.license_no && licenseIssue(formData.license_no)) ? 'border-red-500' : 'border-gray-300'}`}>
+                          <span className="pl-3 text-sm text-gray-500 select-none">Lic. No.</span>
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            autoComplete="off"
+                            value={formData.license_no}
+                            onChange={(e) => setFormData({ ...formData, license_no: licenseInput(e.target.value) })}
+                            placeholder="0012345"
+                            maxLength={LICENSE_DIGITS}
+                            className="w-full px-2 py-2 rounded-lg text-gray-800 bg-white outline-none tracking-wider"
+                          />
+                        </div>
+                        {errors.license_no || (formData.license_no && licenseIssue(formData.license_no))
+                          ? <p className="text-red-500 text-xs mt-1">{errors.license_no || licenseIssue(formData.license_no)}</p>
+                          : <p className="text-xs text-gray-500 mt-1">{LICENSE_DIGITS} digits, from &quot;Registration No.&quot; on the PRC ID.</p>}
+                      </div>
+                      <div>
+                        <label className="block text-sm font-semibold text-gray-700 mb-2">License Valid Until</label>
+                        <input
+                          type="date"
+                          value={formData.license_expiry}
+                          onChange={(e) => setFormData({ ...formData, license_expiry: e.target.value })}
+                          className={inputCls()}
+                        />
+                        <p className={`text-xs mt-1 ${licenseExpiryStatus(formData.license_expiry) === 'expired' ? 'text-red-600' : licenseExpiryStatus(formData.license_expiry) === 'soon' ? 'text-amber-700' : 'text-gray-500'}`}>
+                          {licenseExpiryStatus(formData.license_expiry) === 'expired'
+                            ? 'This license has expired.'
+                            : licenseExpiryStatus(formData.license_expiry) === 'soon'
+                              ? 'Expires within 30 days.'
+                              : 'The PRC ID is valid for 3 years. Optional.'}
+                        </p>
+                      </div>
                     </div>
                   </div>
                   <div>
@@ -567,7 +691,7 @@ export default function UserManagementPage() {
                   <tr key={user.id} className="border-b border-gray-100 hover:bg-[#F0F4F1] transition">
                     <td className="py-4 px-6 font-medium text-gray-800">
                       {user.full_name}
-                      {user.signatory_name && <p className="text-xs text-gray-400 font-normal">{user.signatory_name}{user.license_no ? ` · ${user.license_no}` : ''}</p>}
+                      {user.signatory_name && <p className="text-xs text-gray-400 font-normal">{user.signatory_name}{user.license_no ? ` · ${formatLicense(user.license_no)}` : ''}</p>}
                     </td>
                     <td className="py-4 px-6 text-gray-600">{user.email}</td>
                     <td className="py-4 px-6">
@@ -603,6 +727,15 @@ export default function UserManagementPage() {
                         <span className="text-amber-700 flex items-center gap-1" title={user.signature_file}><AlertTriangle className="w-4 h-4" /> Old file — upload again</span>
                       ) : (
                         <span className="text-red-600 flex items-center gap-1"><AlertTriangle className="w-4 h-4" /> Missing</span>
+                      )}
+                      {staff && user.license_no && !isValidLicense(user.license_no) && (
+                        <p className="text-[11px] text-amber-700 mt-0.5">License no. needs review ({LICENSE_DIGITS} digits)</p>
+                      )}
+                      {staff && licenseExpiryStatus(user.license_expiry) === 'expired' && (
+                        <p className="text-[11px] text-red-600 mt-0.5">License expired {user.license_expiry}</p>
+                      )}
+                      {staff && licenseExpiryStatus(user.license_expiry) === 'soon' && (
+                        <p className="text-[11px] text-amber-700 mt-0.5">License expires {user.license_expiry}</p>
                       )}
                       {staff && (!user.signatory_name || !user.license_no) && (
                         <p className="text-[11px] text-amber-700 mt-0.5">Printed name or license no. missing</p>
@@ -750,6 +883,13 @@ export default function UserManagementPage() {
                 {showResetPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
               </button>
             </div>
+            <button
+              type="button"
+              onClick={() => { setResetPassword(generatePassword()); setShowResetPassword(true); }}
+              className="mt-2 text-sm font-semibold text-[#3B6255] hover:underline flex items-center gap-1"
+            >
+              <Wand2 className="w-4 h-4" /> Generate a strong password
+            </button>
             <ul className="text-xs text-gray-500 mt-3 space-y-1 list-disc list-inside">
               <li>Their old password stops working right away.</li>
               <li>They must choose a new password the next time they sign in.</li>

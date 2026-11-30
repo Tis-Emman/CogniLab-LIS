@@ -6,6 +6,7 @@ import { supabase } from '@/lib/supabaseClient';
 import { User, Mail, Phone, MapPin, Briefcase, Award, Edit2, Save, X, Loader, PenLine, CheckCircle2, XCircle } from 'lucide-react';
 import { toPHDate } from '@/lib/dates';
 import { fetchSignatureImages } from '@/lib/signatures';
+import { formatLicense } from '@/lib/userInput';
 
 interface UserProfile {
   id: string;
@@ -341,7 +342,7 @@ export default function ProfilePage() {
                 <p className="text-sm text-gray-500">Printed name</p>
                 <p className="font-semibold text-gray-800">{signatory.name || <span className="text-amber-700 italic font-normal">Not set</span>}</p>
                 <p className="text-sm text-gray-500 mt-2">License No.</p>
-                <p className="font-semibold text-gray-800">{signatory.license || <span className="text-amber-700 italic font-normal">Not set</span>}</p>
+                <p className="font-semibold text-gray-800">{formatLicense(signatory.license) || <span className="text-amber-700 italic font-normal">Not set</span>}</p>
               </div>
             </div>
           )}

@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { findAuthUserByEmail, requireAdmin } from '@/lib/serverAdmin';
 import { ilikeLiteral } from '@/lib/roles';
 import { isValidDepartment } from '@/config/constants';
+import { passwordProblem } from '@/lib/userInput';
 
 const STAFF_ROLES = ['member', 'senior_medtech', 'admin'];
 
@@ -25,7 +26,8 @@ export async function POST(req: Request) {
 
   if (!full_name || !email || !department) return NextResponse.json({ error: 'Name, email and department are required.' }, { status: 400 });
   if (!STAFF_ROLES.includes(role)) return NextResponse.json({ error: 'Choose a staff role. Doctors are added under Admin → Doctors.' }, { status: 400 });
-  if (password.length < 8) return NextResponse.json({ error: 'The temporary password must be at least 8 characters.' }, { status: 400 });
+  const pwIssue = passwordProblem(password);
+  if (pwIssue) return NextResponse.json({ error: `Temporary password: ${pwIssue.toLowerCase()}.` }, { status: 400 });
   if (!isValidDepartment(role, department)) {
     return NextResponse.json({ error: role === 'admin' ? 'Administrators belong to the Administration department.' : 'Choose a laboratory department from the list.' }, { status: 400 });
   }
@@ -120,7 +122,8 @@ export async function PATCH(req: Request) {
   const userId = String(body.userId ?? '');
   const password = String(body.password ?? '');
   if (!userId) return NextResponse.json({ error: 'userId is required.' }, { status: 400 });
-  if (password.length < 8) return NextResponse.json({ error: 'The temporary password must be at least 8 characters.' }, { status: 400 });
+  const pwIssue = passwordProblem(password);
+  if (pwIssue) return NextResponse.json({ error: `Temporary password: ${pwIssue.toLowerCase()}.` }, { status: 400 });
   if (userId === caller.id) return NextResponse.json({ error: 'Use Change Password to change your own password.' }, { status: 400 });
 
   const { data: target } = await admin.from('users').select('id, email, role, full_name').eq('id', userId).maybeSingle();
