@@ -3,7 +3,26 @@
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { supabase } from './supabaseClient';
 import { MOCK_USERS } from './mockData';
-import { ilikeLiteral } from './roles';
+import { ilikeLiteral, roleLabel } from './roles';
+import { logActivity } from './database';
+
+/** Sign-ins and sign-outs in the audit log (written while the session is still valid). */
+const logSession = (
+  u: { id: string; full_name: string; role: string; encryption_key: string } | null,
+  action: 'login' | 'logout',
+  note = '',
+) => {
+  if (!u) return Promise.resolve(false);
+  return logActivity({
+    user_id: u.id,
+    user_name: u.full_name,
+    encryption_key: u.encryption_key || '',
+    action,
+    resource: 'Authentication',
+    resource_type: 'Session',
+    description: `${u.full_name} (${roleLabel(u.role)}) ${action === 'login' ? 'signed in' : 'signed out'}${note}`,
+  }).catch(() => false);
+};
 
 /**
  * Finds the signed-in user's profile. Emails are compared case-insensitively
@@ -251,6 +270,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           department: userData.department,
           encryption_key: userData.encryption_key,
         });
+        await logSession(userData, 'login');
       } else {
         throw new Error('User not found in system');
       }
@@ -270,6 +290,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return;
       }
 
+      await logSession(user, 'logout'); // before the session ends (the database only accepts signed-in writes)
       const { error } = await supabase.auth.signOut();
       if (error) throw error;
       profileEmailRef.current = null;
@@ -292,6 +313,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const timer = window.setInterval(async () => {
       if (Date.now() - last > IDLE_MS) {
         window.clearInterval(timer);
+        await logSession(user, 'logout', ' automatically after 30 minutes without activity');
         try { await supabase.auth.signOut(); } catch { /* already signed out */ }
         window.location.href = '/login?reason=idle';
       }
