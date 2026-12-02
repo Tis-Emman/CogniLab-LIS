@@ -101,7 +101,7 @@ export default function Sidebar({ isOpen, setIsOpen, variant = 'staff' }: Sideba
     { label: 'Test Results',        path: '/dashboard/results',              icon: Beaker,        seniorOnly: false },
     { label: 'Quality Checking',    path: '/dashboard/quality-checking',     icon: ShieldCheck,   seniorOnly: true  },
     { label: 'Reports',             path: '/dashboard/report',               icon: FileText,      seniorOnly: false },
-    { label: 'Access History',      path: '/dashboard/history',              icon: History,       seniorOnly: false },
+    { label: 'My Activity',         path: '/dashboard/history',              icon: History,       seniorOnly: false },
     { label: 'Profile',             path: '/dashboard/profile',              icon: User,          seniorOnly: false },
   ];
 
@@ -125,7 +125,7 @@ export default function Sidebar({ isOpen, setIsOpen, variant = 'staff' }: Sideba
   const menuItems =
     variant === 'admin' ? adminMenuItems : variant === 'doctor' ? doctorMenuItems : staffItems;
 
-  // Divider before Access History (staff) or before the switch link (admin)
+  // Divider before My Activity (staff) or before the switch link (admin)
   const dividerPath = variant === 'admin' ? '/admin/audit-log' : '/dashboard/history';
   const historyIndex = menuItems.findIndex(i => i.path === dividerPath);
 
