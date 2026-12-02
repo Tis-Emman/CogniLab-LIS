@@ -637,11 +637,12 @@ export default function PrintReportPage() {
   const allSelectedReleased = selectedResults.length > 0 && unreleasedSelected.length === 0;
   const isSenior = isSeniorMedtech(user);
   const signatoriesOk = !!medtech1 && !!medtech2 && medtech1.id !== medtech2.id;
-  // One report = one visit, signed by the people who did THOSE results
+  // A report is signed by the people who did ITS results. Results from several
+  // visits may share one report when the same MedTechs encoded and checked them;
+  // different MedTechs are never combined (nothing is guessed).
   const selectedVisitCount = new Set(selectedResults.map(visitKey)).size;
-  const mixedVisits = selectedVisitCount > 1;
   const mixedSignatories = mixedSigners.encoders.length > 0 || mixedSigners.checkers.length > 0;
-  const canRelease = isSenior && signatoriesOk && !mixedVisits && !mixedSignatories && !hasUnpaid && selectedQCStatus === "eligible" && unreleasedSelected.length > 0;
+  const canRelease = isSenior && signatoriesOk && !mixedSignatories && !hasUnpaid && selectedQCStatus === "eligible" && unreleasedSelected.length > 0;
   // A released report shows the signatures saved at Save & Release (migration 016).
   // Results released before that have no saved release and use the current details.
   const signedRelease: any = (() => {
@@ -659,9 +660,19 @@ export default function PrintReportPage() {
   const signedAt = signedRelease ? formatDateTime(new Date(signedRelease.released_at)) : null;
   const hasSignature = (m: Medtech | null) => !!m && !!(m.signatureImage || m.signatureFile);
 
-  // Each release prints on its own, with the signatures it was released with
-  const mixedReleases = releaseBatches > 1;
-  const canPrint = isSenior && allSelectedReleased && !mixedVisits && !mixedReleases && (signedRelease ? true : signatoriesOk && !mixedSignatories);
+  // Results from separate releases print together only when those releases were
+  // signed by the same MedTechs; otherwise each release prints on its own.
+  const mixedReleases = (() => {
+    if (releaseBatches < 2) return false;
+    const who = (sig: any) => String(sig?.id || sig?.name || "").trim().toLowerCase();
+    const keys = new Set(
+      [...new Set(selectedResults.map((r) => r.release_id).filter(Boolean))]
+        .map((id) => releases[id as string])
+        .map((rel) => (rel ? `${who(rel.signatories?.encoder)}|${who(rel.signatories?.qc)}` : "?")),
+    );
+    return keys.size > 1 || keys.has("?");
+  })();
+  const canPrint = isSenior && allSelectedReleased && !mixedReleases && (signedRelease ? true : signatoriesOk && !mixedSignatories);
 
   const saveAndRelease = async () => {
     if (!canRelease || releasing) return; // Senior MedTech only (also enforced in the database)
@@ -966,13 +977,8 @@ export default function PrintReportPage() {
                   </p>
                 </div>
 
-                {/* One report = one visit, signed by the people who did those results */}
-                {mixedVisits ? (
-                  <div className="bg-red-50 border-t border-red-200 px-4 py-3">
-                    <p className="text-xs font-bold text-red-700 flex items-center gap-1"><AlertTriangle className="w-3.5 h-3.5 flex-shrink-0" />Results from {selectedVisitCount} different visits are ticked</p>
-                    <p className="text-xs text-red-600 mt-0.5">A report covers one visit, so its signatures belong to that visit&apos;s results. Use &quot;Select only this visit&quot; above.</p>
-                  </div>
-                ) : mixedSignatories ? (
+                {/* A report is signed by the people who did its results */}
+                {mixedSignatories ? (
                   <div className="bg-red-50 border-t border-red-200 px-4 py-3">
                     <p className="text-xs font-bold text-red-700 flex items-center gap-1"><AlertTriangle className="w-3.5 h-3.5 flex-shrink-0" />
                       {mixedSigners.encoders.length > 0
@@ -989,7 +995,11 @@ export default function PrintReportPage() {
                 ) : mixedReleases && allSelectedReleased ? (
                   <div className="bg-amber-50 border-t border-amber-200 px-4 py-3">
                     <p className="text-xs font-bold text-amber-800 flex items-center gap-1"><AlertTriangle className="w-3.5 h-3.5 flex-shrink-0" />These results were released in {releaseBatches} separate releases</p>
-                    <p className="text-xs text-amber-700 mt-0.5">Print each release on its own, so every result shows the signatures it was released with.</p>
+                    <p className="text-xs text-amber-700 mt-0.5">They were signed by different MedTechs. Print each release on its own, so every result shows the signatures it was released with.</p>
+                  </div>
+                ) : selectedVisitCount > 1 ? (
+                  <div className="bg-blue-50 border-t border-blue-100 px-4 py-2.5">
+                    <p className="text-xs text-blue-800 flex items-center gap-1"><Info className="w-3.5 h-3.5 flex-shrink-0" />Results from {selectedVisitCount} visits, all encoded and checked by the same MedTechs, so they can share one report.</p>
                   </div>
                 ) : null}
               </div>
@@ -1051,7 +1061,11 @@ export default function PrintReportPage() {
                       </div>
                     ))}
                     {releaseBatches > 1 && (
-                      <p className="text-xs text-amber-800">These results were released in {releaseBatches} separate releases. Untick to print one release at a time.</p>
+                      <p className={`text-xs ${mixedReleases ? "text-amber-800" : "text-green-800"}`}>
+                        {mixedReleases
+                          ? `These results were released in ${releaseBatches} separate releases by different MedTechs. Untick to print one release at a time.`
+                          : `Released in ${releaseBatches} separate releases, all signed by the same MedTechs.`}
+                      </p>
                     )}
                   </div>
                 ) : (<>

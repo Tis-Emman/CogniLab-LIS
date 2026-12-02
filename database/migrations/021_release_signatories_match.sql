@@ -3,11 +3,12 @@
 -- Run after 020. Safe to re-run.
 --
 -- release_report() (migration 016) now also refuses a release when:
---   • the results come from more than one test request (one report = one visit);
 --   • the named encoder did not encode them (test_results.created_by, which the
 --     database stamps with the encoder's name when the result is saved);
 --   • the named quality checker did not do their newest quality check
 --     (quality_checks.checked_by_id / checked_by, also stamped by the database).
+-- Results from several visits may be released together, as long as the same
+-- encoder and quality checker did all of them.
 -- Older results with no recorded encoder / quality check are not blocked.
 -- Nothing else changes: same parameters, same signed snapshot, same printout.
 -- ─────────────────────────────────────────────────────────────────────────────
@@ -54,13 +55,6 @@ BEGIN
   END IF;
   IF NOT EXISTS (SELECT 1 FROM public.test_results WHERE id = ANY (p_result_ids) AND status = 'approved') THEN
     RAISE EXCEPTION 'Nothing to release: the results are not approved, or were already released. Refresh the page.';
-  END IF;
-
-  -- One report = one visit (test request)
-  IF (SELECT count(DISTINCT coalesce(t.test_request_id::text, 'none'))
-        FROM public.test_results t
-       WHERE t.id = ANY (p_result_ids) AND t.status = 'approved') > 1 THEN
-    RAISE EXCEPTION 'These results belong to different visits. Release each visit as its own report.';
   END IF;
 
   -- The encoder must be the person who encoded every one of these results
