@@ -142,6 +142,32 @@ export const formatReportDateTime = (d: Date) => {
   return `${formatReportDate(d)} ${String(h12).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")} ${ampm}`;
 };
 
+// ── A4 page layout ───────────────────────────────────────────────────────────
+// Screen: one A4-shaped sheet; signatures and footer sit at the bottom.
+// Print / Save as PDF: A4 pages. The footer (lab, patient, Lab No., confidentiality)
+// repeats on every page, "Page X of Y" is printed in the page margin, the table
+// headings repeat when results continue, and the signatures come once, at the
+// end (at the bottom of a one-page report). Page numbers need a recent
+// Chrome / Edge; older browsers leave them out.
+const PAGE_MARGIN = { top: 12, side: 12, bottom: 14 }; // mm
+const PRINT_FOOTER_MM = 18; // room for the repeated footer
+const REPORT_PRINT_CSS = `
+@page {
+  size: A4;
+  margin: ${PAGE_MARGIN.top}mm ${PAGE_MARGIN.side}mm ${PAGE_MARGIN.bottom}mm;
+  @bottom-right { content: "Page " counter(page) " of " counter(pages); font: 7.5pt Arial, sans-serif; color: #555; }
+}
+.lr-footer-print { display: none; }
+@media print {
+  #report-content { box-shadow: none !important; width: auto !important; }
+  .lr-page { min-height: calc(297mm - ${PAGE_MARGIN.top + PAGE_MARGIN.bottom + PRINT_FOOTER_MM}mm) !important; padding: 0 !important; }
+  .lr-footer-screen { display: none !important; }
+  .lr-footer-print { display: table-footer-group !important; }
+  .lr-sign { break-inside: avoid; page-break-inside: avoid; }
+  .lr-results tr { break-inside: avoid; page-break-inside: avoid; }
+  * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}`;
+
 interface LabReportDocumentProps {
   report: ReportData;
   encoder: Signatory | null;
@@ -157,9 +183,22 @@ interface LabReportDocumentProps {
 export const LabReportDocument = forwardRef<HTMLDivElement, LabReportDocumentProps>(
   function LabReportDocument({ report, encoder, qualityChecker, pathologist, signedAt, draft = false }, ref) {
     const path: Signatory = pathologist ?? { id: "pathologist", ...PATHOLOGIST };
+    const footer = (
+      <div style={{ borderTop: "1px solid #ccc", paddingTop: "5px", textAlign: "center", fontFamily: "Arial, sans-serif", fontSize: "7.5pt", color: "#666" }}>
+        <div style={{ fontWeight: "bold", color: "#444", marginBottom: "2px" }}>
+          {LAB_NAME} · {report.patientName} · Lab. No. {report.patientId}
+        </div>
+        This report is confidential and intended solely for the use of the addressed recipient. Unauthorized access, distribution, or copying is strictly prohibited.
+      </div>
+    );
     return (
       <div ref={ref} id="report-content" className="bg-white shadow-lg">
-        <div style={{ fontFamily: "'Times New Roman', Times, serif", fontSize: "10pt", color: "#000", padding: "24px 28px" }}>
+        <style>{REPORT_PRINT_CSS}</style>
+        <table style={{ width: "100%", borderCollapse: "collapse" }}>
+          <tbody>
+            <tr>
+              <td style={{ padding: 0, verticalAlign: "top" }}>
+        <div className="lr-page" style={{ fontFamily: "'Times New Roman', Times, serif", fontSize: "10pt", color: "#000", padding: "24px 28px", minHeight: "297mm", boxSizing: "border-box", display: "flex", flexDirection: "column" }}>
 
           {draft && (
             <div style={{ border: "2px dashed #b45309", background: "#fffbeb", color: "#92400e", textAlign: "center", fontFamily: "Arial, sans-serif", fontSize: "10pt", fontWeight: "bold", padding: "6px", marginBottom: "10px", letterSpacing: "1px" }}>
@@ -179,7 +218,6 @@ export const LabReportDocument = forwardRef<HTMLDivElement, LabReportDocumentPro
                 <div style={{ fontWeight: "bold" }}>Lab. Number: {report.patientId}</div>
                 <div>Birthdate: {report.birthdate}</div>
                 <div>Dispatch: ONLINE/PICK-UP</div>
-                <div>Page: 1 of 1</div>
               </div>
             </div>
           </div>
@@ -282,7 +320,7 @@ export const LabReportDocument = forwardRef<HTMLDivElement, LabReportDocumentPro
             const allSections = buildRows();
 
             return (
-              <table style={{ width: "100%", borderCollapse: "collapse", fontFamily: "Arial, sans-serif", fontSize: "9.5pt", marginBottom: "12px" }}>
+              <table className="lr-results" style={{ width: "100%", borderCollapse: "collapse", fontFamily: "Arial, sans-serif", fontSize: "9.5pt", marginBottom: "12px" }}>
                 <thead>
                   <tr style={{ borderBottom: "1.5px solid #000", borderTop: "1.5px solid #000" }}>
                     <th style={{ textAlign: "left",   padding: "5px 8px", fontWeight: "bold", width: "40%" }}>Test Name</th>
@@ -351,28 +389,32 @@ export const LabReportDocument = forwardRef<HTMLDivElement, LabReportDocumentPro
             </div>
           )}
 
-          {/* ── SIGNATURE SECTION ── */}
-          <div style={{ borderTop: "1.5px solid #000", paddingTop: "8px", fontFamily: "Arial, sans-serif" }}>
+          {/* ── SIGNATURE SECTION (bottom of the sheet; once, at the end when printed) ── */}
+          <div className="lr-sign" style={{ marginTop: "auto", borderTop: "1.5px solid #000", paddingTop: "8px", fontFamily: "Arial, sans-serif" }}>
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: "16px", textAlign: "center" }}>
               <SignatureBlock name={encoder?.displayName ?? ""} license={encoder?.license ?? ""} role="REGISTERED MEDICAL TECHNOLOGIST" signatureFile={encoder?.signatureFile} signatureImage={encoder?.signatureImage} placeholder={!encoder} />
               <SignatureBlock name={qualityChecker?.displayName ?? ""} license={qualityChecker?.license ?? ""} role="REGISTERED MEDICAL TECHNOLOGIST" signatureFile={qualityChecker?.signatureFile} signatureImage={qualityChecker?.signatureImage} placeholder={!qualityChecker} />
               <SignatureBlock name={path.displayName} license={path.license} role="PATHOLOGIST" signatureFile={path.signatureFile} signatureImage={path.signatureImage} />
             </div>
-            <div style={{ borderTop: "1.5px solid #000", marginTop: "6px", paddingTop: "4px", display: "flex", justifyContent: "space-between", fontSize: "7.5pt", color: "#444" }}>
-              <span>REGISTERED MEDICAL TECHNOLOGIST</span>
-              <span style={{ fontStyle: "italic" }}>
-                {draft ? "** Draft — not signed **" : signedAt ? `** Electronically signed ${signedAt} **` : "** Report Electronically Signed Out **"}
-              </span>
-              <span>PATHOLOGIST</span>
+            <div style={{ marginTop: "6px", textAlign: "center", fontSize: "7.5pt", color: "#444", fontStyle: "italic" }}>
+              {draft ? "** Draft — not signed **" : signedAt ? `** Electronically signed ${signedAt} **` : "** Report Electronically Signed Out **"}
             </div>
           </div>
 
-          {/* ── FOOTER ── */}
-          <div style={{ borderTop: "1px solid #ccc", marginTop: "10px", paddingTop: "6px", textAlign: "center", fontFamily: "Arial, sans-serif", fontSize: "7.5pt", color: "#666" }}>
-            This report is confidential and intended solely for the use of the addressed recipient. Unauthorized access, distribution, or copying is strictly prohibited.
-          </div>
+          {/* ── FOOTER (screen); when printed, the repeating footer below is used ── */}
+          <div className="lr-footer-screen" style={{ marginTop: "10px" }}>{footer}</div>
 
         </div>
+              </td>
+            </tr>
+          </tbody>
+          {/* Repeats at the bottom of every printed page */}
+          <tfoot className="lr-footer-print">
+            <tr>
+              <td style={{ padding: "4px 0 0" }}>{footer}</td>
+            </tr>
+          </tfoot>
+        </table>
       </div>
     );
   },
