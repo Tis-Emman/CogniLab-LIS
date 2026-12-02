@@ -30,7 +30,7 @@ import {
   Eye,
   Microscope,
 } from "lucide-react";
-import { fetchTestResults, fetchPatients, updateTestResult } from "@/lib/database";
+import { fetchTestResults, fetchPatients, updateTestResult, nameMatchesPatient } from "@/lib/database";
 import { supabase } from "@/lib/supabaseClient";
 import { useAuth } from "@/lib/authContext";
 import { logActivity } from "@/lib/database";
@@ -162,23 +162,34 @@ const QC_CHECKLIST = [
   { id: "completeness_of_data", label: "Completeness of Data",    optionA: "Complete",  optionB: "Incomplete",       passOption: "Complete" },
 ];
 
+// The patient a result belongs to: by id when the result is linked, else by
+// name with or without the middle name (test requests store "First Middle Last").
+const findPatient = (patients: any[], patientName: string, patientId?: string | null) =>
+  (patientId ? patients.find((p) => String(p.id) === String(patientId)) : undefined)
+  ?? patients.find((p) => nameMatchesPatient(patientName, p));
+
+const requestsOf = (testRequests: any[], patient: any, patientName: string) =>
+  testRequests.filter((tr) =>
+    patient && tr.patient_id
+      ? String(tr.patient_id) === String(patient.id)
+      : patient ? nameMatchesPatient(tr.patient_name, patient)
+      : tr.patient_name?.toLowerCase() === patientName.toLowerCase());
+
 // ─── Patient Info Panel (inline, no close button) ────────────────────────────
 
 function PatientInfoPanel({
   patientName,
+  patientId,
   patients,
   testRequests,
 }: {
   patientName: string;
+  patientId?: string | null;
   patients: any[];
   testRequests: any[];
 }) {
-  const patient = patients.find(
-    (p) => `${p.first_name} ${p.last_name}`.toLowerCase() === patientName.toLowerCase()
-  );
-  const requests = testRequests.filter(
-    (tr) => tr.patient_name?.toLowerCase() === patientName.toLowerCase()
-  );
+  const patient = findPatient(patients, patientName, patientId);
+  const requests = requestsOf(testRequests, patient, patientName);
 
   const Field = ({ label, value }: { label: string; value?: string | null }) => (
     <div>
@@ -290,21 +301,19 @@ function PatientInfoPanel({
 
 function PatientInfoModal({
   patientName,
+  patientId,
   patients,
   testRequests,
   onClose,
 }: {
   patientName: string;
+  patientId?: string | null;
   patients: any[];
   testRequests: any[];
   onClose: () => void;
 }) {
-  const patient = patients.find(
-    (p) => `${p.first_name} ${p.last_name}`.toLowerCase() === patientName.toLowerCase()
-  );
-  const requests = testRequests.filter(
-    (tr) => tr.patient_name?.toLowerCase() === patientName.toLowerCase()
-  );
+  const patient = findPatient(patients, patientName, patientId);
+  const requests = requestsOf(testRequests, patient, patientName);
 
   const Field = ({ label, value }: { label: string; value?: string | null }) => (
     <div>
@@ -785,8 +794,7 @@ export default function QualityCheckingPage() {
         selectedResult.test_request_id
           ? r.test_request_id === selectedResult.test_request_id
           : selectedResult.patient_id ? r.patient_id === selectedResult.patient_id : sameName(r.patient_name, selectedResult.patient_name));
-      const patient = patients.find((pt) => (selectedResult.patient_id && pt.id === selectedResult.patient_id)
-        || sameName(`${pt.first_name} ${pt.last_name}`, selectedResult.patient_name));
+      const patient = findPatient(patients, selectedResult.patient_name, selectedResult.patient_id);
       const request = testRequests.find((tr) => tr.id === selectedResult.test_request_id);
       const byTime = (r: TestResult) => new Date(r.created_at || r.date_created).getTime();
       const earliest = [...rows].sort((x, y) => byTime(x) - byTime(y))[0];
@@ -1317,6 +1325,7 @@ export default function QualityCheckingPage() {
               <div className="overflow-y-auto max-h-[45vh] p-5">
                 <PatientInfoPanel
                   patientName={selectedResult.patient_name}
+                  patientId={selectedResult.patient_id}
                   patients={patients}
                   testRequests={testRequests}
                 />
