@@ -9,19 +9,6 @@ import React, { forwardRef, useEffect, useState } from "react";
 import { formatLicense } from "@/lib/userInput";
 import { LAB_NAME, SERVICE_AREA } from "@/config/constants";
 
-const DROPDOWN_TESTS = [
-  "ABO Blood Typing","Rh Typing","Crossmatching","Antibody Screening",
-  "Infectious Disease Screening","Culture","Sensitivity","Sensitivity (Antibiogram)",
-  "Gram Staining","India Ink","Wet Mount","KOH Mount","Pregnancy Test (hCG)",
-  "Pregnancy Test (PT)","Fecal Occult Blood Test","Fecal Occult Blood Test (FOBT)",
-  "Fecalysis - Ova or Parasite","Routine Fecalysis (FA)","UA Color","UA Transparency",
-  "UA Protein/Glucose","UA Bilirubin/Ketone","UA Bacteria/Casts/Crystals",
-  "Preliminary Report","Final Report",
-];
-
-const shouldShowReferenceRange = (testName: string): boolean =>
-  !DROPDOWN_TESTS.includes(testName);
-
 export function getAbnormalStatus(
   resultValue: string,
   referenceRange: string
