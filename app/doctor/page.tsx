@@ -8,8 +8,7 @@ import {
 } from 'lucide-react';
 import { supabase } from '@/lib/supabaseClient';
 import { useAuth } from '@/lib/authContext';
-import { logActivity } from '@/lib/database';
-import { ABNORMAL_ARROW, ABNORMAL_LABEL, isAlert, resultStatus, useReferenceRanges } from '@/lib/abnormal';
+import { logActivity, getAbnormalStatus } from '@/lib/database';
 import { Doctor, fetchDoctorByUser, areaLabel } from '@/lib/doctors';
 import {
   LabReportDocument, ReportData, Signatory, formatReportDateTime,
@@ -71,7 +70,6 @@ const fmt = (iso: string) =>
   new Date(iso).toLocaleString('en-US', { year: 'numeric', month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Manila' });
 
 export default function DoctorDashboardPage() {
-  useReferenceRanges(); // flags use the laboratory's current ranges
   const { user } = useAuth();
   const [loading, setLoading] = useState(true);
   const [doctor, setDoctor] = useState<Doctor | null>(null);
@@ -460,7 +458,7 @@ export default function DoctorDashboardPage() {
                             </thead>
                             <tbody>
                               {res.map(x => {
-                                const flag = resultStatus(x);
+                                const flag = getAbnormalStatus(x.result_value, x.test_name, x.section);
                                 return (
                                   <tr key={x.id} className="border-t border-gray-100">
                                     <td className="px-4 py-2 text-gray-800">
@@ -471,7 +469,7 @@ export default function DoctorDashboardPage() {
                                     <td className="px-4 py-2 text-gray-600">{x.unit}</td>
                                     <td className="px-4 py-2 text-gray-600">{x.reference_range}</td>
                                     <td className="px-4 py-2">
-                                      {flag === 'normal' ? <span className="text-gray-400">—</span> : <span className={`text-xs font-bold uppercase ${isAlert(flag) ? 'text-red-800' : 'text-red-600'}`}>{ABNORMAL_ARROW[flag]} {ABNORMAL_LABEL[flag]}</span>}
+                                      {flag === 'normal' ? <span className="text-gray-400">—</span> : <span className="text-xs font-bold text-red-600 uppercase">{flag.replace('-', ' ')}</span>}
                                     </td>
                                     <td className="px-4 py-2 text-gray-500">{x.date_created}</td>
                                   </tr>

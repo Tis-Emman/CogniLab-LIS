@@ -1,6 +1,5 @@
 import { patientFullName } from './names';
 import { supabase } from './supabaseClient';
-import { classifyResult, AbnormalStatus } from './abnormal';
 import { MOCK_USERS, MOCK_PATIENTS, MOCK_TEST_RESULTS, MOCK_BILLING, MOCK_AUDIT_LOGS, TEST_PRICING, TEST_REFERENCE_RANGES } from './mockData';
 import { toPHDate } from './dates';
 
@@ -27,19 +26,154 @@ async function withRetry<T>(fn: () => Promise<T>, retries = MAX_RETRIES): Promis
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// ABNORMAL STATUS LOGIC — lives in lib/abnormal.ts (ranges + sources in the
-// reference_ranges table, migration 024). Kept here for existing imports.
+// ABNORMAL STATUS LOGIC
 // ─────────────────────────────────────────────────────────────────────────────
 
-export type { AbnormalStatus } from './abnormal';
+export type AbnormalStatus = "normal" | "low" | "high" | "alert-low" | "alert-high";
+
+// Flat reference ranges for all tests (single numeric value)
+const FLAT_RANGES: Record<string, { min?: number; max?: number }> = {
+  // HEMATOLOGY
+  Neutrophils:             { min: 45,   max: 75 },
+  Lymphocytes:             { min: 16,   max: 46 },
+  Monocytes:               { min: 4,    max: 11 },
+  Eosinophils:             { min: 0,    max: 8 },
+  Basophils:               { min: 0,    max: 3 },
+  "WBC Count":             { min: 5.0,  max: 10.0 },
+  MCV:                     { min: 80,   max: 100 },
+  MCH:                     { min: 27,   max: 31 },
+  RDW:                     { min: 11.5, max: 14.5 },
+  "Hemoglobin (Male)":     { min: 14.0, max: 17.0 },
+  "Hemoglobin (Female)":   { min: 12.0, max: 15.0 },
+  "Hematocrit (Male)":     { min: 40,   max: 54 },
+  "Hematocrit (Female)":   { min: 37,   max: 47 },
+  "Platelet Count":        { min: 150,  max: 450 },
+  PT:                      { min: 11.0, max: 13.5 },
+  INR:                     { min: 0.8,  max: 1.2 },
+  aPTT:                    { min: 25.0, max: 35.0 },
+  "ESR (Male)":            { min: 0,    max: 15 },
+  "ESR (Female)":          { min: 0,    max: 15 },
+  ESR:                     { min: 0,    max: 15 },
+  // IMMUNOLOGY/SEROLOGY
+  "HBsAg (Hepa B Surface Ag) - Quantitative": { max: 1.0 },
+  "Anti-HBs (Quantitative)":                  { min: 10 },
+  "Anti-HCV (Quantitative)":                  { max: 1.0 },
+  "Anti-HIV 1 & 2 (Quantitative)":            { max: 1.0 },
+  "Anti-Streptolysin O (ASO) - Adult":        { max: 200 },
+  "Anti-Streptolysin O (ASO) - Child":        { max: 150 },
+  C3:                                          { min: 80,   max: 160 },
+  "C-Reactive Protein (CRP)":                 { min: 0,    max: 10 },
+  "Rheumatoid Factor (RF)":                   { max: 14 },
+  // CLINICAL CHEMISTRY - Glucose
+  "Random Blood Sugar (RBS)":                 { max: 140 },
+  "Fasting Blood Sugar (FBS)":                { min: 70,   max: 110 },
+  "Oral Glucose Tolerance Test (OGTT) 100g":  { max: 140 },
+  "Oral Glucose Tolerance Test (OGTT) 75g":   { max: 140 },
+  "Oral Glucose Challenge Test (OGCT) 50g":   { max: 140 },
+  "Hemoglobin A1c (HBA1c)":                   { max: 5.7 },
+  // CLINICAL CHEMISTRY - Lipid
+  "Total Cholesterol":                        { max: 200 },
+  Triglycerides:                              { min: 40,   max: 150 },
+  HDL:                                        { min: 60 },
+  LDL:                                        { max: 100 },
+  // CLINICAL CHEMISTRY - Electrolytes
+  "Sodium (Na+)":                             { min: 135,  max: 145 },
+  "Potassium (K+)":                           { min: 3.4,  max: 5.0 },
+  "Chloride (Cl-)":                           { min: 95,   max: 108 },
+  Bicarbonate:                                { min: 22,   max: 28 },
+  "Calcium – Total (Ca++)":                   { min: 8.5,  max: 10.5 },
+  Phosphorus:                                 { min: 3.0,  max: 4.5 },
+  "Magnesium (Mg++)":                         { min: 1.8,  max: 3.0 },
+  // CLINICAL CHEMISTRY - LFT
+  "Total Bilirubin":                          { min: 0.0,  max: 1.0 },
+  "Direct Bilirubin":                         { min: 0.0,  max: 0.4 },
+  "Indirect Bilirubin":                       { min: 0.2,  max: 0.8 },
+  "SGOT / AST (Female)":                      { min: 9,    max: 25 },
+  "SGOT / AST (Male)":                        { min: 10,   max: 40 },
+  "SGPT / ALT (Female)":                      { min: 7,    max: 30 },
+  "SGPT / ALT (Male)":                        { min: 10,   max: 55 },
+  "Total Protein":                            { min: 6.4,  max: 8.3 },
+  "Albumin (Adults)":                         { min: 3.5,  max: 5.0 },
+  "Albumin (Children)":                       { min: 3.4,  max: 4.2 },
+  "Alkaline Phosphatase ALP (Female)":        { min: 30,   max: 100 },
+  "Alkaline Phosphatase ALP (Male)":          { min: 45,   max: 115 },
+  // CLINICAL CHEMISTRY - RFT
+  "Blood Urea Nitrogen (BUN)":                { min: 8,    max: 23 },
+  "Blood Uric Acid (BUA)":                    { min: 4,    max: 8 },
+  "Creatinine (Male)":                        { min: 0.7,  max: 1.3 },
+  "Creatinine (Female)":                      { min: 0.6,  max: 1.1 },
+  // CLINICAL CHEMISTRY - Others
+  Ammonia:                                    { min: 15,   max: 45 },
+  Amylase:                                    { min: 53,   max: 123 },
+  Lipase:                                     { min: 31,   max: 186 },
+  "CK (Female)":                              { min: 40,   max: 150 },
+  "CK (Male)":                                { min: 60,   max: 400 },
+  "CK-MB":                                    { max: 5 },
+  "Lactate Dehydrogenase (LDH)":              { max: 270 },
+  "Lactic Acid":                              { min: 0.5,  max: 2.2 },
+  "Serum Osmolality":                         { min: 275,  max: 295 },
+  Prealbumin:                                 { min: 19.5, max: 35.8 },
+  "Troponin I":                               { min: 0,    max: 0.4 },
+  "Troponin T":                               { min: 0,    max: 0.01 },
+  "Testosterone (Male)":                      { min: 270,  max: 1070 },
+  "Testosterone (Female)":                    { min: 6,    max: 86 },
+  Folate:                                     { min: 3.1,  max: 17.5 },
+  // ABG (also used as sub-line labels in multiline)
+  pH:                                         { min: 4.5, max: 8.0  },
+  pCO2:                                       { min: 35,   max: 45 },
+  PO2:                                        { min: 80,   max: 100 },
+  SaO2:                                       { min: 90 },
+  "HCO3-":                                    { min: 22,   max: 26 },
+  // UA sub-lines
+  "WBC (Microscopic)":                        { min: 0,    max: 5 },
+  "RBC (Microscopic)":                        { min: 0,    max: 2 },
+  Urobilinogen:                               { min: 0.2,  max: 1.0 },
+};
+
+// Critical / panic value bands — outside these = alert (↑↑ or ↓↓)
+const ALERT_RANGES: Record<string, { alertLow?: number; alertHigh?: number }> = {
+  "Hemoglobin (Male)":          { alertLow: 7.0,  alertHigh: 20.0 },
+  "Hemoglobin (Female)":        { alertLow: 7.0,  alertHigh: 20.0 },
+  "Platelet Count":             { alertLow: 50,   alertHigh: 1000 },
+  "WBC Count":                  { alertLow: 2.0,  alertHigh: 30.0 },
+  Neutrophils:                  { alertLow: 20,   alertHigh: 90 },
+  "Fasting Blood Sugar (FBS)":  { alertLow: 50,   alertHigh: 400 },
+  "Random Blood Sugar (RBS)":   { alertLow: 50,   alertHigh: 400 },
+  "Potassium (K+)":             { alertLow: 2.5,  alertHigh: 6.5 },
+  "Sodium (Na+)":               { alertLow: 120,  alertHigh: 160 },
+  "Calcium – Total (Ca++)":     { alertLow: 6.5,  alertHigh: 13.0 },
+  "Troponin I":                 { alertHigh: 2.0 },
+  "Troponin T":                 { alertHigh: 0.1 },
+  pH:                           { alertLow: 7.20, alertHigh: 7.60 },
+  pCO2:                         { alertLow: 20,   alertHigh: 70 },
+  PO2:                          { alertLow: 40 },
+  PT:                           { alertHigh: 30 },
+  INR:                          { alertHigh: 4.0 },
+  aPTT:                         { alertHigh: 70 },
+};
 
 export function getAbnormalStatus(
   resultValue: string,
   testName: string,
-  _section?: string,
-  printedRange?: string | null,
+  section: string,
 ): AbnormalStatus {
-  return classifyResult(resultValue, testName, printedRange);
+  if (!resultValue || !testName) return "normal";
+
+  const numVal = parseFloat(resultValue);
+  if (isNaN(numVal)) return "normal";
+
+  const range = FLAT_RANGES[testName];
+  if (!range) return "normal";
+
+  const alert = ALERT_RANGES[testName];
+  const { min, max } = range;
+
+  if (alert?.alertLow  !== undefined && numVal < alert.alertLow)  return "alert-low";
+  if (alert?.alertHigh !== undefined && numVal > alert.alertHigh) return "alert-high";
+  if (min !== undefined && numVal < min) return "low";
+  if (max !== undefined && numVal > max) return "high";
+
+  return "normal";
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1154,7 +1288,7 @@ export const enrichTestResultWithBilling = (result: any, billings: any[] = []) =
     b.test_name === billingTestName &&
     b.patient_name === result.patient_name
   );
-  const abnormal = getAbnormalStatus(result.result_value, result.test_name, result.section, result.reference_range);
+  const abnormal = getAbnormalStatus(result.result_value, result.test_name, result.section);
   
   return {
     ...result,

@@ -17,6 +17,15 @@ import {
 
 
 
+function AbnormalIndicator({ status, forPrint = false }: { status: "high" | "low" | "normal" | null; forPrint?: boolean }) {
+  if (!status || status === "normal") return null;
+  const isHigh = status === "high";
+  return (
+    <span style={{ color: isHigh ? "#dc2626" : "#2563eb", fontWeight: "bold", fontSize: forPrint ? "9pt" : "11pt", marginLeft: "4px", display: "inline-block" }}>
+      {isHigh ? "↑" : "↓"}
+    </span>
+  );
+}
 
 
 

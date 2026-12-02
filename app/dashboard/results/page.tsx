@@ -38,7 +38,6 @@ import {
   getTestPrice,
 } from "@/lib/database";
 import { TEST_REFERENCE_RANGES } from "@/lib/mockData";
-import { classifyResult, useReferenceRanges, withCurrentRange } from "@/lib/abnormal";
 import { useAuth } from "@/lib/authContext";
 import { isSeniorMedtech } from "@/lib/roles";
 import { supabase } from "@/lib/supabaseClient";
@@ -460,6 +459,51 @@ const INITIAL_ELECTROLYTES = {
 // Helper: initial ABG state
 const INITIAL_ABG = { pH: "", pco2: "", po2: "", sao2: "", hco3: "" };
 
+const SUBLINE_RANGES: Record<string, { min?: number; max?: number }> = {
+  Neutrophils: { min: 45, max: 75 },
+  Lymphocytes: { min: 16, max: 46 },
+  Monocytes: { min: 4, max: 11 },
+  Eosinophils: { min: 0, max: 8 },
+  Basophils: { min: 0, max: 3 },
+  MCV: { min: 80, max: 100 },
+  MCH: { min: 27, max: 31 },
+  RDW: { min: 11.5, max: 14.5 },
+  PT: { min: 11.0, max: 13.5 },
+  INR: { min: 0.8, max: 1.2 },
+  aPTT: { min: 25.0, max: 35.0 },
+  "pH (Urine)": { min: 4.5, max: 8.0 },
+  pCO2: { min: 35, max: 45 },
+  PO2: { min: 80, max: 100 },
+  SaO2: { min: 90 },
+  "HCO3-": { min: 22, max: 26 },
+  "Sodium (Na+)": { min: 135, max: 145 },
+  "Potassium (K+)": { min: 3.4, max: 5.0 },
+  "Chloride (Cl-)": { min: 95, max: 108 },
+  Bicarbonate: { min: 20, max: 32 },
+  "Calcium – Total (Ca++)": { min: 8.5, max: 10.5 },
+  Phosphorus: { min: 3.0, max: 4.5 },
+  "Magnesium (Mg++)": { min: 1.8, max: 3.0 },
+  "WBC (Microscopic)": { min: 0, max: 5 },
+  "RBC (Microscopic)": { min: 0, max: 2 },
+  Urobilinogen: { min: 0.2, max: 1.0 },
+};
+
+const ALERT_SUBLINE_RANGES: Record<
+  string,
+  { alertLow?: number; alertHigh?: number }
+> = {
+  Neutrophils: { alertLow: 20, alertHigh: 90 },
+  pH: { alertLow: 7.2, alertHigh: 7.6 },
+  pCO2: { alertLow: 20, alertHigh: 70 },
+  PO2: { alertLow: 40 },
+  PT: { alertHigh: 30 },
+  INR: { alertHigh: 4.0 },
+  aPTT: { alertHigh: 70 },
+  "Potassium (K+)": { alertLow: 2.5, alertHigh: 6.5 },
+  "Sodium (Na+)": { alertLow: 120, alertHigh: 160 },
+  "Calcium – Total (Ca++)": { alertLow: 6.5, alertHigh: 13.0 },
+};
+
 // Multi-line result test names
 const MULTI_LINE_TESTS = [
   "CBC",
@@ -489,7 +533,6 @@ function abnormalArrow(status: string | null): string {
 
 export default function TestResultsPage() {
   const { user } = useAuth();
-  useReferenceRanges(); // re-render once the laboratory's ranges load
   const runBusy = useBusy();
   const [selectedSection, setSelectedSection] = useState<string>("");
   const [selectedTest, setSelectedTest] = useState<string>("");
@@ -1045,11 +1088,8 @@ export default function TestResultsPage() {
     const linkFields = !editingId && selectedRequestId
       ? { patient_id: selectedPatientId, test_request_id: selectedRequestId }
       : {};
-    // New results carry the laboratory's current range for the test (lib/abnormal.ts)
-    const addTestResultLinked = (rawPayload: any, u: any, skip?: boolean) => {
-      const payload = withCurrentRange(rawPayload);
-      return addTestResult({ ...payload, ...linkFields }, u, skip);
-    };
+    const addTestResultLinked = (payload: any, u: any, skip?: boolean) =>
+      addTestResult({ ...payload, ...linkFields }, u, skip);
     setSubmitting(true);
     try {
       const sexLabel = selectedPatientSex || "Male";
@@ -3249,7 +3289,6 @@ export default function TestResultsPage() {
                     result.result_value,
                     result.test_name,
                     result.section,
-                    result.reference_range,
                   );
                   const indicator = getAbnormalIndicator(abnormal);
 
@@ -3273,8 +3312,27 @@ export default function TestResultsPage() {
                             {result.result_value.split("\n").map((line, i) => {
                               const [label, ...rest] = line.split(":");
                               const val = rest.join(":").trim();
-                              // Same flags as the printed report (lib/abnormal.ts)
-                              const status: string | null = classifyResult(val, label.trim());
+                              const num = parseFloat(val);
+                              const ref = SUBLINE_RANGES[label.trim()];
+                              const alert = ALERT_SUBLINE_RANGES[label.trim()];
+                              let status: string | null = null;
+                              if (ref && !isNaN(num)) {
+                                if (
+                                  alert?.alertLow !== undefined &&
+                                  num < alert.alertLow
+                                )
+                                  status = "alert-low";
+                                else if (
+                                  alert?.alertHigh !== undefined &&
+                                  num > alert.alertHigh
+                                )
+                                  status = "alert-high";
+                                else if (ref.min !== undefined && num < ref.min)
+                                  status = "low";
+                                else if (ref.max !== undefined && num > ref.max)
+                                  status = "high";
+                                else status = "normal";
+                              }
                               return (
                                 <div
                                   key={i}
