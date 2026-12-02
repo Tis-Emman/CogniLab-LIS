@@ -119,7 +119,8 @@ const FLAT_RANGES: Record<string, { min?: number; max?: number }> = {
   "Testosterone (Female)":                    { min: 6,    max: 86 },
   Folate:                                     { min: 3.1,  max: 17.5 },
   // ABG (also used as sub-line labels in multiline)
-  pH:                                         { min: 4.5, max: 8.0  },
+  pH:                                         { min: 7.35, max: 7.45 },  // ABG
+  "pH (Urine)":                               { min: 4.5,  max: 8.0  },
   pCO2:                                       { min: 35,   max: 45 },
   PO2:                                        { min: 80,   max: 100 },
   SaO2:                                       { min: 90 },
@@ -128,28 +129,6 @@ const FLAT_RANGES: Record<string, { min?: number; max?: number }> = {
   "WBC (Microscopic)":                        { min: 0,    max: 5 },
   "RBC (Microscopic)":                        { min: 0,    max: 2 },
   Urobilinogen:                               { min: 0.2,  max: 1.0 },
-};
-
-// Critical / panic value bands — outside these = alert (↑↑ or ↓↓)
-const ALERT_RANGES: Record<string, { alertLow?: number; alertHigh?: number }> = {
-  "Hemoglobin (Male)":          { alertLow: 7.0,  alertHigh: 20.0 },
-  "Hemoglobin (Female)":        { alertLow: 7.0,  alertHigh: 20.0 },
-  "Platelet Count":             { alertLow: 50,   alertHigh: 1000 },
-  "WBC Count":                  { alertLow: 2.0,  alertHigh: 30.0 },
-  Neutrophils:                  { alertLow: 20,   alertHigh: 90 },
-  "Fasting Blood Sugar (FBS)":  { alertLow: 50,   alertHigh: 400 },
-  "Random Blood Sugar (RBS)":   { alertLow: 50,   alertHigh: 400 },
-  "Potassium (K+)":             { alertLow: 2.5,  alertHigh: 6.5 },
-  "Sodium (Na+)":               { alertLow: 120,  alertHigh: 160 },
-  "Calcium – Total (Ca++)":     { alertLow: 6.5,  alertHigh: 13.0 },
-  "Troponin I":                 { alertHigh: 2.0 },
-  "Troponin T":                 { alertHigh: 0.1 },
-  pH:                           { alertLow: 7.20, alertHigh: 7.60 },
-  pCO2:                         { alertLow: 20,   alertHigh: 70 },
-  PO2:                          { alertLow: 40 },
-  PT:                           { alertHigh: 30 },
-  INR:                          { alertHigh: 4.0 },
-  aPTT:                         { alertHigh: 70 },
 };
 
 export function getAbnormalStatus(
@@ -165,11 +144,9 @@ export function getAbnormalStatus(
   const range = FLAT_RANGES[testName];
   if (!range) return "normal";
 
-  const alert = ALERT_RANGES[testName];
+  // Simple rule: below the range ↓, above the range ↑ (ranges from the LIS-Data reference list)
   const { min, max } = range;
 
-  if (alert?.alertLow  !== undefined && numVal < alert.alertLow)  return "alert-low";
-  if (alert?.alertHigh !== undefined && numVal > alert.alertHigh) return "alert-high";
   if (min !== undefined && numVal < min) return "low";
   if (max !== undefined && numVal > max) return "high";
 

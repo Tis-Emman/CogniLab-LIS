@@ -472,6 +472,7 @@ const SUBLINE_RANGES: Record<string, { min?: number; max?: number }> = {
   INR: { min: 0.8, max: 1.2 },
   aPTT: { min: 25.0, max: 35.0 },
   "pH (Urine)": { min: 4.5, max: 8.0 },
+  pH: { min: 7.35, max: 7.45 }, // ABG
   pCO2: { min: 35, max: 45 },
   PO2: { min: 80, max: 100 },
   SaO2: { min: 90 },
@@ -479,29 +480,13 @@ const SUBLINE_RANGES: Record<string, { min?: number; max?: number }> = {
   "Sodium (Na+)": { min: 135, max: 145 },
   "Potassium (K+)": { min: 3.4, max: 5.0 },
   "Chloride (Cl-)": { min: 95, max: 108 },
-  Bicarbonate: { min: 20, max: 32 },
+  Bicarbonate: { min: 22, max: 28 },
   "Calcium – Total (Ca++)": { min: 8.5, max: 10.5 },
   Phosphorus: { min: 3.0, max: 4.5 },
   "Magnesium (Mg++)": { min: 1.8, max: 3.0 },
   "WBC (Microscopic)": { min: 0, max: 5 },
   "RBC (Microscopic)": { min: 0, max: 2 },
   Urobilinogen: { min: 0.2, max: 1.0 },
-};
-
-const ALERT_SUBLINE_RANGES: Record<
-  string,
-  { alertLow?: number; alertHigh?: number }
-> = {
-  Neutrophils: { alertLow: 20, alertHigh: 90 },
-  pH: { alertLow: 7.2, alertHigh: 7.6 },
-  pCO2: { alertLow: 20, alertHigh: 70 },
-  PO2: { alertLow: 40 },
-  PT: { alertHigh: 30 },
-  INR: { alertHigh: 4.0 },
-  aPTT: { alertHigh: 70 },
-  "Potassium (K+)": { alertLow: 2.5, alertHigh: 6.5 },
-  "Sodium (Na+)": { alertLow: 120, alertHigh: 160 },
-  "Calcium – Total (Ca++)": { alertLow: 6.5, alertHigh: 13.0 },
 };
 
 // Multi-line result test names
@@ -3314,20 +3299,9 @@ export default function TestResultsPage() {
                               const val = rest.join(":").trim();
                               const num = parseFloat(val);
                               const ref = SUBLINE_RANGES[label.trim()];
-                              const alert = ALERT_SUBLINE_RANGES[label.trim()];
                               let status: string | null = null;
                               if (ref && !isNaN(num)) {
-                                if (
-                                  alert?.alertLow !== undefined &&
-                                  num < alert.alertLow
-                                )
-                                  status = "alert-low";
-                                else if (
-                                  alert?.alertHigh !== undefined &&
-                                  num > alert.alertHigh
-                                )
-                                  status = "alert-high";
-                                else if (ref.min !== undefined && num < ref.min)
+                                if (ref.min !== undefined && num < ref.min)
                                   status = "low";
                                 else if (ref.max !== undefined && num > ref.max)
                                   status = "high";

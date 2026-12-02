@@ -57,23 +57,24 @@ const TEST_REFERENCE_RANGES_FLAT: Record<string, { min?: number; max?: number; u
   "ESR (Female)":         { min: 0,    max: 15,   unit: "mm/hr"   },
   "ESR":                  { min: 0,    max: 15,   unit: "mm/hr"   },
   // Urinalysis
-  "pH":                   { min: 4.5,  max: 8.0,  unit: ""         },
-  "Urobilinogen":         { min: 0.2,  max: 1.0,  unit: ""         },
-  "WBC":                  { min: 0,    max: 5,    unit: "/hpf"     },
-  "RBC":                  { min: 0,    max: 2,    unit: "/hpf"     },
+  "pH (Urine)":           { min: 4.5,  max: 8.0,  unit: ""         },
+  "Urobilinogen":         { min: 0.2,  max: 1.0,  unit: "EU/dL"    },
+  "WBC (Microscopic)":    { min: 0,    max: 5,    unit: "/hpf"     },
+  "RBC (Microscopic)":    { min: 0,    max: 2,    unit: "/hpf"     },
   // ABG
+  "pH":                   { min: 7.35, max: 7.45, unit: ""         },
   "pCO2":                 { min: 35,   max: 45,   unit: "mm Hg"   },
   "PO2":                  { min: 80,   max: 100,  unit: "mm Hg"   },
   "SaO2":                 { min: 90,              unit: "%"        },
-  "HCO3":                 { min: 22,   max: 26,   unit: "mEq/L"   },
+  "HCO3-":                { min: 22,   max: 26,   unit: "mEq/L"   },
   // Electrolytes
-  "Na+":                  { min: 135,  max: 145,  unit: "mmol/L"  },
-  "K+":                   { min: 3.4,  max: 5.0,  unit: "mmol/L"  },
-  "Cl-":                  { min: 95,   max: 108,  unit: "mmol/L"  },
-  "Bicarbonate":          { min: 20,   max: 32,   unit: "mmol/L"  },
-  "Ca++":                 { min: 8.5,  max: 10.5, unit: "mg/dL"   },
+  "Sodium (Na+)":         { min: 135,  max: 145,  unit: "mmol/L"  },
+  "Potassium (K+)":       { min: 3.4,  max: 5.0,  unit: "mmol/L"  },
+  "Chloride (Cl-)":       { min: 95,   max: 108,  unit: "mmol/L"  },
+  "Bicarbonate":          { min: 22,   max: 28,   unit: "mEq/L"   },
+  "Calcium – Total (Ca++)": { min: 8.5, max: 10.5, unit: "mg/dL"  },
   "Phosphorus":           { min: 3.0,  max: 4.5,  unit: "mmol/L"  },
-  "Mg++":                 { min: 1.8,  max: 3.0,  unit: "mg/dL"   },
+  "Magnesium (Mg++)":     { min: 1.8,  max: 3.0,  unit: "mmol/L"  },
 };
 
 export const PATHOLOGIST = {
@@ -364,6 +365,15 @@ export const LabReportDocument = forwardRef<HTMLDivElement, LabReportDocumentPro
               </table>
             );
           })()}
+
+          {/* ── LEGEND: result below / above the reference range printed beside it ── */}
+          {report.tests.some((t) => t.referenceRange || t.result.includes("\n")) && (
+            <div style={{ borderTop: "1.5px solid #000", paddingTop: "6px", marginBottom: "12px", fontFamily: "Arial, sans-serif", fontSize: "8pt", display: "flex", gap: "24px" }}>
+              <span><strong>LEGEND:</strong></span>
+              <span>↑ - High (above the reference range)</span>
+              <span>↓ - Low (below the reference range)</span>
+            </div>
+          )}
 
           {/* ── SIGNATURE SECTION (bottom of the sheet; once, at the end when printed) ── */}
           <div className="lr-sign" style={{ marginTop: "auto", borderTop: "1.5px solid #000", paddingTop: "8px", fontFamily: "Arial, sans-serif" }}>
