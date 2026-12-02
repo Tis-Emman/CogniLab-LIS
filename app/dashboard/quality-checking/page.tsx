@@ -30,7 +30,8 @@ import {
   Eye,
   Microscope,
 } from "lucide-react";
-import { fetchTestResults, fetchPatients, updateTestResult, nameMatchesPatient } from "@/lib/database";
+import { fetchTestResults, fetchPatients, updateTestResult, nameMatchesPatient, getAbnormalStatus } from "@/lib/database";
+import { defaultRange } from "@/lib/rangeText";
 import { supabase } from "@/lib/supabaseClient";
 import { useAuth } from "@/lib/authContext";
 import { logActivity } from "@/lib/database";
@@ -515,6 +516,15 @@ const isSeniorOrAbove = (user: any): boolean => {
 };
 
 // ─── Main Component ───────────────────────────────────────────────────────────
+
+/** ↑ / ↓ beside a single-value result: above / below its reference range */
+function Flag({ r }: { r: { result_value: string; test_name: string; section?: string; reference_range?: string } }) {
+  if (!r || String(r.result_value || "").includes("\n")) return null;
+  const s = getAbnormalStatus(r.result_value, r.test_name, r.section || "");
+  if (s === "high" || s === "alert-high") return <span className="ml-1 font-black text-red-600" title="High (above the reference range)">↑</span>;
+  if (s === "low" || s === "alert-low") return <span className="ml-1 font-black text-blue-600" title="Low (below the reference range)">↓</span>;
+  return null;
+}
 
 export default function QualityCheckingPage() {
   const { user } = useAuth();
@@ -1055,7 +1065,7 @@ export default function QualityCheckingPage() {
               </div>
               <div>
                 <p className="text-gray-500 text-xs">Result</p>
-                <p className="font-semibold text-gray-800">{selectedResult.result_value}</p>
+                <p className="font-semibold text-gray-800">{selectedResult.result_value}<Flag r={selectedResult} /></p>
               </div>
               <div>
                 <p className="text-gray-500 text-xs">Reference Range</p>
@@ -1421,7 +1431,7 @@ export default function QualityCheckingPage() {
                       <td className="py-4 px-6 font-medium text-gray-800">{result.patient_name}</td>
                       <td className="py-4 px-6 text-gray-600 text-sm">{result.section}</td>
                       <td className="py-4 px-6 text-gray-800 text-sm font-medium">{result.test_name}</td>
-                      <td className="py-4 px-6 font-mono text-sm text-gray-800">{result.result_value}</td>
+                      <td className="py-4 px-6 font-mono text-sm text-gray-800">{result.result_value}<Flag r={result} /></td>
                       <td className="py-4 px-6 text-gray-500 text-sm">
                         {result.reference_range || "—"}
                         {result.unit && <span className="ml-1 text-xs text-gray-400">{result.unit}</span>}
@@ -1585,8 +1595,8 @@ export default function QualityCheckingPage() {
                             <div>
                               <p className="text-xs font-bold text-gray-500 mb-1 uppercase">Reference Range</p>
                               <p className="text-gray-800">
-                                {qc.reference_range || "—"}{" "}
-                                {qc.unit && <span className="text-gray-500">{qc.unit}</span>}
+                                {qc.reference_range?.trim() || defaultRange((qc as any).section, qc.test_name)?.range || "—"}{" "}
+                                {(qc.unit?.trim() || defaultRange((qc as any).section, qc.test_name)?.unit) && <span className="text-gray-500">{qc.unit?.trim() || defaultRange((qc as any).section, qc.test_name)?.unit}</span>}
                               </p>
                             </div>
                             <div>

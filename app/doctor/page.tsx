@@ -467,8 +467,8 @@ export default function DoctorDashboardPage() {
                                       {newIds.has(x.id) && <span className="ml-2 text-[10px] font-bold text-white bg-purple-600 px-1.5 py-0.5 rounded print:hidden">NEW</span>}
                                     </td>
                                     <td className={`px-4 py-2 font-semibold whitespace-pre-line ${flag === 'normal' ? 'text-gray-800' : 'text-red-600'}`}>{x.result_value}</td>
-                                    <td className="px-4 py-2 text-gray-600">{x.unit}</td>
-                                    <td className="px-4 py-2 text-gray-600">{x.reference_range}</td>
+                                    <td className="px-4 py-2 text-gray-600">{x.unit?.trim() || defaultRange(x.section, x.test_name)?.unit}</td>
+                                    <td className="px-4 py-2 text-gray-600">{x.reference_range?.trim() || defaultRange(x.section, x.test_name)?.range}</td>
                                     <td className="px-4 py-2">
                                       {flag === 'normal' ? <span className="text-gray-400">—</span> : <span className="text-xs font-bold text-red-600 uppercase">{flag.replace('-', ' ')}</span>}
                                     </td>

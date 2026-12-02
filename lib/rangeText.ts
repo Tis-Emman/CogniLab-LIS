@@ -21,3 +21,12 @@ export function defaultRange(section?: string | null, testName?: string | null):
   if (!range) return null; // text-only descriptions (dropdown tests, panels) are not ranges
   return { range: r.unit ? `${range} ${r.unit}` : range, unit: r.unit || '' };
 }
+
+/** A result row with its range and unit filled in when they were saved blank (single-value results only). */
+export function withRange<T extends { section?: string | null; test_name?: string | null; result_value?: string | null; reference_range?: string | null; unit?: string | null }>(r: T): T {
+  if (!r || String(r.result_value ?? '').includes('\n')) return r;
+  if (r.reference_range?.trim() && r.unit?.trim()) return r;
+  const d = defaultRange(r.section, r.test_name);
+  if (!d) return r;
+  return { ...r, reference_range: r.reference_range?.trim() || d.range, unit: r.unit?.trim() || d.unit };
+}

@@ -952,6 +952,15 @@ export default function TestResultsPage() {
     "Hemoglobin", "Lipid Profile", "Liver Function Test", "PT/INR, PTT", "RBC Indices (MCV, MCH, RDW)",
     "Renal Function Test", "Routine Fecalysis (FA)", "Routine Urinalysis (UA)",
   ];
+  // Range shown while encoding: the section's list, else the built-in range (tests picked from the request, e.g. FBS)
+  const selectedRangeInfo = (() => {
+    if (!selectedTest) return null;
+    const t = currentTests.find((x) => x.name === selectedTest);
+    if (t) return t;
+    const d = defaultRange(selectedSection, selectedTest);
+    return d ? { name: selectedTest, referenceRange: d.range, unit: d.unit } : null;
+  })();
+
   const isManualTest =
     !!selectedTest && !SPECIAL_FORMS.includes(selectedTest) && !currentTests.some((t) => t.name === selectedTest) &&
     !defaultRange(selectedSection, selectedTest); // known tests (e.g. FBS from the request) use the built-in range
@@ -1988,20 +1997,17 @@ export default function TestResultsPage() {
             {selectedSection === "CLINICAL CHEMISTRY" &&
               selectedTest &&
               !CC_GROUPED_TEST_NAMES.includes(selectedTest) &&
-              currentTests.find((t) => t.name === selectedTest) && (
+              selectedRangeInfo && (
                 <div className="bg-[#CBDED3] border-l-4 border-[#3B6255] p-4 rounded">
                   <h3 className="font-semibold text-gray-800 mb-2">
                     Reference Range
                   </h3>
                   <p className="text-2xl font-bold text-[#3B6255]">
-                    {
-                      currentTests.find((t) => t.name === selectedTest)
-                        ?.referenceRange
-                    }
+                    {selectedRangeInfo?.referenceRange}
                   </p>
                   <p className="text-sm text-gray-600 mt-1">
                     Unit:{" "}
-                    {currentTests.find((t) => t.name === selectedTest)?.unit}
+                    {selectedRangeInfo?.unit}
                   </p>
                 </div>
               )}
@@ -3342,6 +3348,9 @@ export default function TestResultsPage() {
                               </span>
                             )}
                           </div>
+                        )}
+                        {!MULTI_LINE_TESTS.includes(result.test_name) && result.reference_range?.trim() && (
+                          <p className="text-xs font-normal text-gray-400 mt-0.5">Ref: {result.reference_range}</p>
                         )}
                       </td>
                       <td className="py-4 px-8 relative">

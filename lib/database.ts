@@ -1,5 +1,6 @@
 import { patientFullName } from './names';
 import { supabase } from './supabaseClient';
+import { withRange } from './rangeText';
 import { MOCK_USERS, MOCK_PATIENTS, MOCK_TEST_RESULTS, MOCK_BILLING, MOCK_AUDIT_LOGS, TEST_PRICING, TEST_REFERENCE_RANGES } from './mockData';
 import { toPHDate } from './dates';
 
@@ -452,7 +453,8 @@ export const fetchTestResults = async () => {
       .select('*')
       .order('date_created', { ascending: false });
     if (error) throw error;
-    return data || [];
+    // Results saved without a range (e.g. FBS picked from the request) get the built-in one
+    return (data || []).map(withRange);
   }).catch((err) => {
     console.error('Error fetching test results after retries:', err);
     return [];
