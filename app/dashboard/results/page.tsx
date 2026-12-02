@@ -25,6 +25,7 @@ import {
   Lock,
   X,
   AlertTriangle,
+  StickyNote,
 } from "lucide-react";
 import {
   fetchTestResults,
@@ -38,6 +39,8 @@ import {
   getTestPrice,
 } from "@/lib/database";
 import { TEST_REFERENCE_RANGES } from "@/lib/mockData";
+import { DoctorNotesList } from "@/components/DoctorNotes";
+import { DoctorNote, fetchDoctorNotes } from "@/lib/doctorNotes";
 import { defaultRange } from "@/lib/rangeText";
 import { useAuth } from "@/lib/authContext";
 import { isSeniorMedtech } from "@/lib/roles";
@@ -738,6 +741,16 @@ export default function TestResultsPage() {
     setPatientRequests(data || []);
     setSelectedRequestId(data && data.length === 1 ? data[0].id : "");
   };
+
+  // Doctor's notes on the chosen request (e.g. "repeat potassium, sample may be hemolyzed")
+  const [requestNotes, setRequestNotes] = useState<DoctorNote[]>([]);
+  useEffect(() => {
+    setRequestNotes([]);
+    if (!selectedRequestId) return;
+    let active = true;
+    fetchDoctorNotes({ requestIds: [selectedRequestId] }).then(({ notes }) => { if (active) setRequestNotes(notes); });
+    return () => { active = false; };
+  }, [selectedRequestId]);
 
   useEffect(() => {
     if (!selectedRequestId) { setRequestSpecimens(null); return; }
@@ -1874,6 +1887,14 @@ export default function TestResultsPage() {
                   </select>
                 )}
                 {errors.request && <p className="text-red-500 text-sm mt-1">{errors.request}</p>}
+                {requestNotes.length > 0 && (
+                  <details className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3" open>
+                    <summary className="cursor-pointer text-sm font-semibold text-amber-900 flex items-center gap-2">
+                      <StickyNote className="w-4 h-4" /> Doctor&apos;s notes on this request ({requestNotes.length})
+                    </summary>
+                    <div className="mt-3"><DoctorNotesList notes={requestNotes} /></div>
+                  </details>
+                )}
               </div>
             )}
 

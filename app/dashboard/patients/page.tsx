@@ -136,6 +136,9 @@ export default function PatientsPage() {
   const [labHistory, setLabHistory] = useState<any[]>([]);
   const [labHistoryLoading, setLabHistoryLoading] = useState(false);
   const [labHistoryTab, setLabHistoryTab] = useState<"all" | string>("all");
+  // Patient Details tabs, and how many doctor's notes each patient has (shown in the list)
+  const [detailsTab, setDetailsTab] = useState<"overview" | "notes" | "history">("overview");
+  const [noteCounts, setNoteCounts] = useState<Record<string, number>>({});
   // Requesting doctors' shared notes on this patient (migration 015; private notes are never returned)
   const [doctorNotes, setDoctorNotes] = useState<DoctorNote[]>([]);
   const [doctorNotesError, setDoctorNotesError] = useState<string | null>(null);
@@ -486,6 +489,26 @@ export default function PatientsPage() {
   };
 
   // ── Fetch Lab History for a patient ──────────────────────────────────────
+  // Lab staff only receive notes that are not private (database rule, migration 015)
+  const loadNoteCounts = async () => {
+    if (USE_MOCK_DATA) return;
+    const { data, error } = await supabase.from("doctor_notes").select("patient_id");
+    if (error) return; // notes not set up yet: no badges
+    const counts: Record<string, number> = {};
+    for (const n of (data as { patient_id: string | null }[]) || []) {
+      if (n.patient_id) counts[n.patient_id] = (counts[n.patient_id] || 0) + 1;
+    }
+    setNoteCounts(counts);
+  };
+  useEffect(() => { loadNoteCounts(); }, []);
+
+  const openDetails = (patient: Patient, tab: "overview" | "notes" | "history" = "overview") => {
+    setSelectedPatient(patient);
+    setDetailsTab(tab);
+    setShowDetailsModal(true);
+    fetchLabHistory(patient);
+  };
+
   const fetchLabHistory = async (patient: Patient) => {
     setLabHistoryLoading(true);
     setLabHistory([]);
@@ -1136,6 +1159,16 @@ export default function PatientsPage() {
                     </td>
                     <td className="py-4 px-8 font-medium text-gray-800">
                       {patientFullName(patient)}
+                      {noteCounts[patient.id] > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => openDetails(patient, "notes")}
+                          title="Open the doctor's notes for this patient"
+                          className="ml-2 inline-flex items-center gap-1 text-[11px] font-bold text-amber-800 bg-amber-100 hover:bg-amber-200 px-2 py-0.5 rounded-full align-middle"
+                        >
+                          <StickyNote className="w-3 h-3" /> {noteCounts[patient.id]} doctor&apos;s note{noteCounts[patient.id] === 1 ? "" : "s"}
+                        </button>
+                      )}
                     </td>
                     <td className="py-4 px-8 text-gray-600">{patient.age}</td>
                     <td className="py-4 px-8 text-gray-600">{patient.sex}</td>
@@ -1161,11 +1194,7 @@ export default function PatientsPage() {
                     <td className="py-4 px-8">
                       <div className="flex items-center gap-3">
                         <button
-                          onClick={() => {
-                            setSelectedPatient(patient);
-                            setShowDetailsModal(true);
-                            fetchLabHistory(patient);
-                          }}
+                          onClick={() => openDetails(patient)}
                           className="text-[#3B6255] hover:text-[#5A7669] font-semibold text-sm flex items-center gap-1 hover:underline transition"
                         >
                           View Details <ArrowRight className="w-4 h-4" />
@@ -1211,7 +1240,7 @@ export default function PatientsPage() {
           }}
         >
           <div
-            className="bg-white rounded-lg shadow-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto"
+            className="bg-white rounded-lg shadow-2xl max-w-3xl w-full max-h-[90vh] overflow-y-auto"
             style={{
               animation: "slideInFromTop 0.4s ease-out",
             }}
@@ -1220,7 +1249,10 @@ export default function PatientsPage() {
             <div className="sticky top-0 bg-gradient-to-r from-[#3B6255] to-green-900 text-white px-8 py-6 flex items-center justify-between">
               <div className="flex items-center gap-3">
                 <User className="w-6 h-6" />
-                <h3 className="text-2xl font-bold">Patient Details</h3>
+                <div>
+                  <h3 className="text-2xl font-bold">Patient Details</h3>
+                  <p className="text-sm text-[#CBDED3]">{patientFullName(selectedPatient)} · {selectedPatient.patient_id_no}</p>
+                </div>
               </div>
               <button
                 onClick={() => {
@@ -1236,6 +1268,32 @@ export default function PatientsPage() {
 
             {/* Modal Content */}
             <div className="p-8 space-y-6">
+              {/* Tabs: the doctor's notes are one click away */}
+              <div className="flex gap-1 border-b border-gray-200 -mt-2">
+                {([
+                  ["overview", "Overview", null],
+                  ["notes", "Doctor's Notes", doctorNotes.length],
+                  ["history", "Lab History", labHistory.length],
+                ] as const).map(([key, label, count]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => setDetailsTab(key)}
+                    className={`px-4 py-2.5 text-sm font-semibold border-b-2 -mb-px transition flex items-center gap-2 ${
+                      detailsTab === key ? "border-[#3B6255] text-[#3B6255]" : "border-transparent text-gray-500 hover:text-gray-800"
+                    }`}
+                  >
+                    {key === "notes" && <StickyNote className="w-4 h-4" />}
+                    {label}
+                    {count !== null && count > 0 && (
+                      <span className={`text-[11px] font-bold px-1.5 py-0.5 rounded-full ${
+                        key === "notes" ? "bg-amber-100 text-amber-800" : "bg-gray-100 text-gray-600"
+                      }`}>{count}</span>
+                    )}
+                  </button>
+                ))}
+              </div>
+              <div className={detailsTab === "overview" ? "space-y-6" : "hidden"}>
               {/* Personal Information */}
               <div className="bg-blue-50 p-6 rounded-lg border border-blue-200">
                 <h4 className="text-lg font-bold text-gray-800 mb-4 flex items-center gap-2">
@@ -1381,6 +1439,8 @@ export default function PatientsPage() {
                 </div>
               </div>
 
+              </div>
+              <div className={detailsTab === "notes" ? "" : "hidden"}>
               {/* Doctor's Notes (read-only for lab staff) */}
               <div className="bg-[#F0F4F1] p-6 rounded-lg border border-[#CBDED3]">
                 <h4 className="text-lg font-bold text-gray-800 mb-1 flex items-center gap-2">
@@ -1388,9 +1448,21 @@ export default function PatientsPage() {
                   Doctor&apos;s Notes
                 </h4>
                 <p className="text-xs text-gray-500 mb-4">Findings, remarks and recommendations shared by the requesting doctor. Read-only.</p>
-                <DoctorNotesList notes={doctorNotes} error={doctorNotesError} />
+                <DoctorNotesList
+                  notes={doctorNotes}
+                  error={doctorNotesError}
+                  contextOf={(n) => {
+                    const req: any = labHistory.find((r: any) => String(r.id) === String(n.test_request_id));
+                    if (!req) return null;
+                    const when = new Date(req.created_at).toLocaleDateString("en-PH", { month: "short", day: "numeric", year: "numeric", timeZone: "Asia/Manila" });
+                    const tests = (req.requested_tests || []).map((t: any) => t.test_name).join(", ");
+                    return `Request of ${when}${tests ? ` · ${tests}` : ""}`;
+                  }}
+                />
               </div>
 
+              </div>
+              <div className={detailsTab === "history" ? "" : "hidden"}>
               {/* Lab History */}
               <div className="bg-teal-50 p-6 rounded-lg border border-teal-200">
                 <h4 className="text-lg font-bold text-gray-800 mb-4 flex items-center gap-2">
@@ -1493,7 +1565,9 @@ export default function PatientsPage() {
                   </>
                 )}
               </div>
+              </div>
 
+              <div className={detailsTab === "overview" ? "space-y-6" : "hidden"}>
               {/* Registration Info */}
               <div className="bg-gray-50 p-6 rounded-lg border border-gray-200">
                 <h4 className="text-lg font-bold text-gray-800 mb-4">
@@ -1533,6 +1607,7 @@ export default function PatientsPage() {
                     </p>
                   </div>
                 </div>
+              </div>
               </div>
             </div>
 

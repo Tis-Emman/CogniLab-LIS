@@ -240,7 +240,12 @@ export function DoctorNotesPanel({
  * Lab staff: read-only list of the doctors' shared notes (private notes are never
  * returned by the database).
  */
-export function DoctorNotesList({ notes, error }: { notes: DoctorNote[]; error?: string | null }) {
+export function DoctorNotesList({ notes, error, contextOf }: {
+  notes: DoctorNote[];
+  error?: string | null;
+  /** Optional line under the author, e.g. which test request the note is on */
+  contextOf?: (n: DoctorNote) => string | null;
+}) {
   if (error) return <p className="text-xs text-gray-500">{error}</p>;
   if (notes.length === 0) return <p className="text-sm text-gray-500">No notes from the requesting doctor.</p>;
   return (
@@ -252,6 +257,7 @@ export function DoctorNotesList({ notes, error }: { notes: DoctorNote[]; error?:
             <span className="text-xs font-semibold text-gray-700">{n.doctor_name}</span>
             <span className="text-xs text-gray-500">{fmtPH(n.created_at)}{wasEdited(n) ? ' · edited' : ''}</span>
           </div>
+          {contextOf?.(n) && <p className="text-[11px] text-gray-500 mb-1">{contextOf(n)}</p>}
           <p className="text-sm text-gray-800 whitespace-pre-wrap break-words">{n.body}</p>
         </li>
       ))}

@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useReactToPrint } from 'react-to-print';
 import {
   Loader, ClipboardList, Clock, FlaskConical, CheckCircle, MapPin, Building2, Search,
-  ChevronDown, ChevronUp, AlertTriangle, Stethoscope, Printer, Bell, Eye, X, StickyNote,
+  ChevronDown, ChevronUp, AlertTriangle, Stethoscope, Printer, Bell, Eye, X, StickyNote, Files,
 } from 'lucide-react';
 import { supabase } from '@/lib/supabaseClient';
 import { useAuth } from '@/lib/authContext';
@@ -85,7 +85,8 @@ export default function DoctorDashboardPage() {
   const handlePrint = useReactToPrint({ contentRef: printRef, documentTitle: 'CogniLab Released Results' });
   // Patient records (age, sex, birthdate, address) for the report preview, by patients.id
   const [patients, setPatients] = useState<Record<string, any>>({});
-  const [preview, setPreview] = useState<Preview | null>(null);
+  // One report, or all of a patient's reports stacked (each stays its own signed report)
+  const [previews, setPreviews] = useState<Preview[] | null>(null);
   const [previewLoading, setPreviewLoading] = useState<string | null>(null);
   const previewRef = useRef<HTMLDivElement>(null);
   const printPreview = useReactToPrint({ contentRef: previewRef, documentTitle: 'CogniLab Laboratory Report' });
@@ -185,9 +186,9 @@ export default function DoctorDashboardPage() {
   };
 
   // Builds the same laboratory report the MedTech prints in Report Generation
-  const openPreview = async (r: TestRequest, res: TestResult[]) => {
-    if (!user || !doctor || r.status !== 'completed') return;
-    setPreviewLoading(r.id);
+  /** The report of one completed request (same data as the MedTech's Report Generation). */
+  const buildPreview = async (r: TestRequest, res: TestResult[]): Promise<Preview | null> => {
+    if (!user || !doctor || r.status !== 'completed' || res.length === 0) return null;
     const p = patients[r.patient_id];
     const byTime = (x: TestResult) => new Date(x.created_at || x.date_created).getTime();
     const earliest = [...res].sort((a, b) => byTime(a) - byTime(b))[0];
@@ -251,8 +252,16 @@ export default function DoctorDashboardPage() {
     }
     if (signedAt) report.dateReleased = signedAt;
 
-    setPreview({ request: r, report, encoder, qualityChecker, pathologist, signedAt });
+    return { request: r, report, encoder, qualityChecker, pathologist, signedAt };
+  };
+
+  const openPreview = async (r: TestRequest, res: TestResult[]) => {
+    if (!user) return;
+    setPreviewLoading(r.id);
+    const p = await buildPreview(r, res);
     setPreviewLoading(null);
+    if (!p) return;
+    setPreviews([p]);
     await logActivity({
       user_id: user.id,
       user_name: user.full_name,
@@ -261,6 +270,34 @@ export default function DoctorDashboardPage() {
       resource: 'Doctor Portal',
       resource_type: 'Lab Report Preview',
       description: `${user.full_name} previewed the lab report of ${r.patient_name} (${res.length} result(s))`,
+    });
+  };
+
+  /** Same patient: by patient id when linked, else by name */
+  const samePatient = (a: TestRequest, b: TestRequest) =>
+    a.patient_id && b.patient_id ? a.patient_id === b.patient_id : a.patient_name.trim().toLowerCase() === b.patient_name.trim().toLowerCase();
+  const completedOfPatient = (r: TestRequest) =>
+    requests
+      .filter((x) => x.status === 'completed' && samePatient(x, r) && resultsFor(x).length > 0)
+      .sort((x, y) => new Date(y.created_at).getTime() - new Date(x.created_at).getTime());
+
+  /** Every completed report of the patient in one window, newest first; Print all = one PDF. */
+  const openAllReports = async (r: TestRequest) => {
+    if (!user) return;
+    const list = completedOfPatient(r);
+    setPreviewLoading(`all:${r.id}`);
+    const built = (await Promise.all(list.map((x) => buildPreview(x, resultsFor(x))))).filter(Boolean) as Preview[];
+    setPreviewLoading(null);
+    if (built.length === 0) return;
+    setPreviews(built);
+    await logActivity({
+      user_id: user.id,
+      user_name: user.full_name,
+      encryption_key: user.encryption_key,
+      action: 'view',
+      resource: 'Doctor Portal',
+      resource_type: 'Lab Report Preview',
+      description: `${user.full_name} viewed all ${built.length} lab report(s) of ${r.patient_name}`,
     });
   };
 
@@ -430,6 +467,18 @@ export default function DoctorDashboardPage() {
                                 <Clock className="w-4 h-4" /> Report available when all tests are released
                               </span>
                             )}
+                            {completedOfPatient(r).length > 1 && (
+                              <button
+                                onClick={() => openAllReports(r)}
+                                disabled={previewLoading === `all:${r.id}`}
+                                title="Every completed report of this patient in one window (each one stays its own signed report)"
+                                className="text-sm font-semibold text-[#3B6255] border border-[#3B6255] hover:bg-[#F0F4F1] px-3 py-1.5 rounded-lg flex items-center gap-1 disabled:opacity-50"
+                              >
+                                {previewLoading === `all:${r.id}`
+                                  ? <><Loader className="w-4 h-4 animate-spin" /> Loading…</>
+                                  : <><Files className="w-4 h-4" /> All reports ({completedOfPatient(r).length})</>}
+                              </button>
+                            )}
                             <button
                               onClick={() => handlePrint()}
                               className="text-sm font-semibold text-[#3B6255] hover:underline flex items-center gap-1"
@@ -498,38 +547,57 @@ export default function DoctorDashboardPage() {
         )}
       </div>
 
-      {/* ── Lab Report Preview (same layout as the MedTech's Report Generation) ── */}
-      {preview && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-start justify-center overflow-y-auto p-4" onClick={() => setPreview(null)}>
+      {/* ── Lab Report Preview: one report, or all of a patient's reports stacked ── */}
+      {previews && previews.length > 0 && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-start justify-center overflow-y-auto p-4" onClick={() => setPreviews(null)}>
           <div className="bg-gray-100 rounded-xl shadow-2xl w-full max-w-4xl my-8" onClick={e => e.stopPropagation()}>
-            <div className="flex items-center justify-between gap-4 px-6 py-4 bg-white rounded-t-xl border-b border-gray-200">
+            <div className="sticky top-0 z-10 flex items-center justify-between gap-4 px-6 py-4 bg-white rounded-t-xl border-b border-gray-200">
               <div>
-                <h2 className="text-lg font-bold text-gray-800">Lab Report Preview</h2>
-                <p className="text-xs text-gray-500">{preview.request.patient_name} · {preview.report.tests.length} released result(s)</p>
+                <h2 className="text-lg font-bold text-gray-800">
+                  {previews.length > 1 ? `All Lab Reports (${previews.length})` : 'Lab Report Preview'}
+                </h2>
+                <p className="text-xs text-gray-500">
+                  {previews[0].request.patient_name} · {previews.reduce((n, p) => n + p.report.tests.length, 0)} released result(s)
+                  {previews.length > 1 ? ' · newest first, each report on its own pages' : ''}
+                </p>
+                {previews.length > 1 && (
+                  <div className="flex flex-wrap gap-1 mt-2">
+                    {previews.map((p, i) => (
+                      <a key={p.request.id} href={`#report-${i}`} className="text-[11px] font-semibold text-[#3B6255] bg-[#F0F4F1] hover:bg-[#CBDED3] px-2 py-0.5 rounded">
+                        {fmt(p.request.created_at)}
+                      </a>
+                    ))}
+                  </div>
+                )}
               </div>
               <div className="flex items-center gap-2">
                 <button
                   onClick={() => printPreview()}
                   className="text-sm font-semibold text-white bg-[#3B6255] hover:bg-green-900 px-4 py-2 rounded-lg flex items-center gap-2"
                 >
-                  <Printer className="w-4 h-4" /> Print / Save as PDF
+                  <Printer className="w-4 h-4" /> {previews.length > 1 ? 'Print all / Save as PDF' : 'Print / Save as PDF'}
                 </button>
-                <button onClick={() => setPreview(null)} className="p-2 rounded-lg hover:bg-gray-100 text-gray-500" aria-label="Close preview">
+                <button onClick={() => setPreviews(null)} className="p-2 rounded-lg hover:bg-gray-100 text-gray-500" aria-label="Close preview">
                   <X className="w-5 h-5" />
                 </button>
               </div>
             </div>
             <div className="p-4 md:p-6">
-              <LabReportDocument
-                ref={previewRef}
-                report={preview.report}
-                encoder={preview.encoder}
-                qualityChecker={preview.qualityChecker}
-                pathologist={preview.pathologist}
-                signedAt={preview.signedAt}
-              />
+              <div ref={previewRef}>
+                {previews.map((p, i) => (
+                  <div key={p.request.id} id={`report-${i}`} style={i > 0 ? { breakBefore: 'page', marginTop: 24 } : undefined}>
+                    <LabReportDocument
+                      report={p.report}
+                      encoder={p.encoder}
+                      qualityChecker={p.qualityChecker}
+                      pathologist={p.pathologist}
+                      signedAt={p.signedAt}
+                    />
+                  </div>
+                ))}
+              </div>
               <p className="text-xs text-gray-500 italic mt-3 text-center">
-                Released results only. The official signed report is issued by the laboratory.
+                Released results only. {previews.length > 1 ? 'Each report is a separate signed report of one test request. ' : ''}The official signed report is issued by the laboratory.
               </p>
             </div>
           </div>
