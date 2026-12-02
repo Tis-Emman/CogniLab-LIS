@@ -22,6 +22,7 @@ export interface Receipt {
   subtotal: number;
   discount_type: DiscountType;
   discount_id_no?: string | null;
+  discount_issued_by?: string | null;
   discount_amount: number;
   total: number;
   amount_received: number;
@@ -32,6 +33,38 @@ export interface Receipt {
   voided_at?: string | null;
   voided_by?: string | null;
   void_reason?: string | null;
+}
+
+/**
+ * Discount ID check, same rules as public.discount_id_check (migration 023).
+ * PWD: NCDA AO No. 001 s. 2021 format RR-PPMM-BBB-NNNNNNN; older 3- or 5-digit
+ * sequences are zero-padded to 7 (DOH advice). Senior: OSCA numbers have no
+ * national format, so only a loose check.
+ * Returns the ID in its stored form, or an error message.
+ */
+export function checkDiscountId(type: DiscountType, raw: string): { value?: string; error?: string } {
+  const v = raw.trim().replace(/\s+/g, ' ').toUpperCase();
+  if (type === 'none') return { value: '' };
+  if (!v) return { error: type === 'pwd' ? 'Enter the PWD ID number.' : 'Enter the Senior Citizen ID number.' };
+  if (type === 'pwd') {
+    const m = v.match(/^(\d{2})[ -]*(\d{4})[ -]*(\d{3})[ -]*(\d{7}|\d{5}|\d{3})$/);
+    if (!m) return { error: 'PWD ID No. must follow the NCDA format RR-PPMM-BBB-NNNNNNN (e.g. 03-5402-013-0000001).' };
+    return { value: `${m[1]}-${m[2]}-${m[3]}-${m[4].padStart(7, '0')}` };
+  }
+  if (!/^[A-Z0-9][A-Z0-9 /-]{1,28}[A-Z0-9]$/.test(v) || !/\d/.test(v)) {
+    return { error: 'Senior Citizen ID No. should be 3–30 letters or digits (dashes, slashes and spaces allowed) and contain a number.' };
+  }
+  return { value: v };
+}
+
+/** Age in whole years on a given day (Philippine date). */
+export function ageOn(birthdate: string, day = new Date()): number | null {
+  const b = new Date(`${String(birthdate).slice(0, 10)}T00:00:00`);
+  if (isNaN(b.getTime())) return null;
+  const [y, m, d] = day.toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' }).split('-').map(Number);
+  let age = y - b.getFullYear();
+  if (m < b.getMonth() + 1 || (m === b.getMonth() + 1 && d < b.getDate())) age -= 1;
+  return age;
 }
 
 /** Same rounding as the database: 20% of each bill, rounded to centavos. */
@@ -64,6 +97,7 @@ export async function recordPayment(input: {
   orNumber: string;
   discountType: DiscountType;
   discountIdNo: string;
+  discountIssuedBy: string;
   amountReceived: number;
 }): Promise<{ receiptId?: string; total?: number; change?: number; error?: string; missingMigration?: boolean }> {
   const { data, error } = await supabase.rpc('record_payment', {
@@ -71,6 +105,7 @@ export async function recordPayment(input: {
     p_or_number: input.orNumber,
     p_discount_type: input.discountType,
     p_discount_id_no: input.discountIdNo,
+    p_discount_issued_by: input.discountIssuedBy,
     p_amount_received: input.amountReceived,
   });
   if (error) return isMissing(error) ? { missingMigration: true } : { error: error.message };
@@ -111,6 +146,7 @@ export function printReceipt(
   th{text-align:left;border-bottom:1px solid #111;padding:5px 4px} td{padding:5px 4px;border-bottom:1px solid #eee}
   .num{text-align:right;white-space:nowrap} .tot td{border:0;padding:3px 4px} .grand td{font-weight:bold;font-size:14px;border-top:2px solid #111}
   .void{color:#b91c1c;font-weight:bold;border:2px solid #b91c1c;text-align:center;padding:6px;margin:10px 0}
+  .sig{margin-top:34px;font-size:11px;text-align:center;width:60%;margin-left:auto} .sig .line{border-top:1px solid #111;margin-bottom:4px}
   .foot{margin-top:18px;font-size:10px;color:#666;text-align:center}
   .actions{margin-bottom:14px} button{padding:8px 16px;background:#3B6255;color:#fff;border:0;border-radius:6px;cursor:pointer;font-weight:bold}
   @media print{.actions{display:none} body{padding:0}}
@@ -124,7 +160,7 @@ ${receipt.voided_at ? `<div class="void">VOIDED${receipt.void_reason ? ` &mdash;
   <div><b>Patient:</b> ${esc(receipt.patient_name)}</div>
   <div><b>Date paid:</b> ${esc(paidAt)}</div>
   <div><b>Received by:</b> ${esc(receipt.received_by || '')}</div>
-  ${receipt.discount_type !== 'none' ? `<div><b>Discount:</b> ${esc(DISCOUNT_LABEL[receipt.discount_type])} &middot; ID No. ${esc(receipt.discount_id_no)}</div>` : ''}
+  ${receipt.discount_type !== 'none' ? `<div><b>Discount:</b> ${esc(DISCOUNT_LABEL[receipt.discount_type])} &middot; ID No. ${esc(receipt.discount_id_no)}${receipt.discount_issued_by ? ` (issued by ${esc(receipt.discount_issued_by)})` : ''}</div>` : ''}
 </div>
 <table><thead><tr><th>Test</th><th>Section</th><th class="num">Amount</th></tr></thead><tbody>${rows}</tbody></table>
 <table>
@@ -134,6 +170,7 @@ ${receipt.voided_at ? `<div class="void">VOIDED${receipt.void_reason ? ` &mdash;
   <tr class="tot"><td>Cash received</td><td class="num">${peso(receipt.amount_received)}</td></tr>
   <tr class="tot"><td>Change</td><td class="num">${peso(receipt.change_due)}</td></tr>
 </table>
+${receipt.discount_type !== 'none' ? `<div class="sig"><div class="line"></div>Signature of ${receipt.discount_type === 'senior' ? 'Senior Citizen' : 'PWD'} &middot; ${esc(receipt.patient_name)}</div>` : ''}
 <div class="foot">Acknowledgment of payment. The Official Receipt No. above refers to the official receipt issued by the cashier.</div>
 </body></html>`);
   win.document.close();

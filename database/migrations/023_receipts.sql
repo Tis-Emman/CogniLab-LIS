@@ -16,6 +16,15 @@
 --   • void_receipt(): reverses a whole receipt, only while no lab work has
 --     started (same rule as migration 019), and keeps the receipt as VOIDED.
 --   • A bill paid through a receipt can only be reversed by voiding the receipt.
+--   • Discount ID checks (see discount_id_check below):
+--       PWD: NCDA Administrative Order No. 001, s. 2021 number RR-PPMM-BBB-NNNNNNN
+--            (region, province + city/municipality PSGC codes, barangay, 7-digit
+--            sequence). Older cards with a 3- or 5-digit sequence are accepted and
+--            zero-padded to 7, as DOH advises. Stored in the standard form.
+--       Senior Citizen: OSCA numbers have no national format (each city or
+--            municipality assigns its own), so the number is checked loosely and
+--            the issuing city/municipality is required. The patient must be 60 or
+--            older on the payment date when the birthdate is on file.
 -- Bills paid before this migration (no receipt) keep working as before.
 -- ─────────────────────────────────────────────────────────────────────────────
 
@@ -27,6 +36,7 @@ CREATE TABLE IF NOT EXISTS public.receipts (
   subtotal         NUMERIC(12,2) NOT NULL,
   discount_type    TEXT NOT NULL DEFAULT 'none' CHECK (discount_type IN ('none', 'senior', 'pwd')),
   discount_id_no   TEXT,
+  discount_issued_by TEXT,
   discount_amount  NUMERIC(12,2) NOT NULL DEFAULT 0,
   total            NUMERIC(12,2) NOT NULL,
   amount_received  NUMERIC(12,2) NOT NULL,
@@ -42,6 +52,7 @@ CREATE TABLE IF NOT EXISTS public.receipts (
 -- One OR number = one receipt (case/space-insensitive)
 CREATE UNIQUE INDEX IF NOT EXISTS receipts_or_number_uq ON public.receipts (lower(btrim(or_number)));
 
+ALTER TABLE public.receipts ADD COLUMN IF NOT EXISTS discount_issued_by TEXT;
 ALTER TABLE public.billing ADD COLUMN IF NOT EXISTS receipt_id UUID REFERENCES public.receipts(id);
 ALTER TABLE public.billing ADD COLUMN IF NOT EXISTS discount_amount NUMERIC(12,2);
 
@@ -106,13 +117,37 @@ DROP TRIGGER IF EXISTS trg_guard_billing ON public.billing;
 CREATE TRIGGER trg_guard_billing BEFORE UPDATE OR DELETE ON public.billing
   FOR EACH ROW EXECUTE FUNCTION public.guard_billing();
 
+-- ── Discount ID check: returns the ID in its stored form, or raises ──────────
+CREATE OR REPLACE FUNCTION public.discount_id_check(p_type TEXT, p_id TEXT)
+RETURNS TEXT LANGUAGE plpgsql IMMUTABLE AS $$
+DECLARE
+  v TEXT := upper(regexp_replace(btrim(coalesce(p_id, '')), '\s+', ' ', 'g'));
+  m TEXT[];
+BEGIN
+  IF p_type = 'pwd' THEN
+    m := regexp_match(v, '^(\d{2})[ -]*(\d{4})[ -]*(\d{3})[ -]*(\d{7}|\d{5}|\d{3})$');
+    IF m IS NULL THEN
+      RAISE EXCEPTION 'PWD ID No. must follow the NCDA format RR-PPMM-BBB-NNNNNNN (e.g. 03-5402-013-0000001)';
+    END IF;
+    RETURN m[1] || '-' || m[2] || '-' || m[3] || '-' || lpad(m[4], 7, '0');
+  ELSIF p_type = 'senior' THEN
+    IF v !~ '^[A-Z0-9][A-Z0-9 /-]{1,28}[A-Z0-9]$' OR v !~ '\d' THEN
+      RAISE EXCEPTION 'Senior Citizen ID No. should be 3-30 letters or digits (dashes, slashes and spaces allowed) and contain a number';
+    END IF;
+    RETURN v;
+  END IF;
+  RETURN NULL;
+END $$;
+
 -- ── Receive a payment: one receipt for several bills ─────────────────────────
 DROP FUNCTION IF EXISTS public.record_payment(UUID[], TEXT, TEXT, TEXT, NUMERIC);
+DROP FUNCTION IF EXISTS public.record_payment(UUID[], TEXT, TEXT, TEXT, TEXT, NUMERIC);
 CREATE FUNCTION public.record_payment(
   p_billing_ids     UUID[],
   p_or_number       TEXT,
   p_discount_type   TEXT,
   p_discount_id_no  TEXT,
+  p_discount_issued_by TEXT,
   p_amount_received NUMERIC
 ) RETURNS TABLE (receipt_id UUID, or_number TEXT, subtotal NUMERIC, discount_amount NUMERIC, total NUMERIC, change_due NUMERIC, item_count INT)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
@@ -130,6 +165,9 @@ DECLARE
   v_me       RECORD;
   v_first    RECORD;
   v_id       UUID;
+  v_idno     TEXT;
+  v_issuer   TEXT := nullif(btrim(coalesce(p_discount_issued_by, '')), '');
+  v_birth    DATE;
 BEGIN
   IF NOT (public.is_lab_staff() OR public.is_admin()) THEN
     RAISE EXCEPTION 'Only laboratory staff can receive payments';
@@ -151,6 +189,11 @@ BEGIN
   IF v_type <> 'none' AND coalesce(btrim(p_discount_id_no), '') = '' THEN
     RAISE EXCEPTION 'Enter the Senior Citizen / PWD ID number for the discount';
   END IF;
+  v_idno := public.discount_id_check(v_type, p_discount_id_no);
+  IF v_type = 'senior' AND (v_issuer IS NULL OR length(v_issuer) < 2) THEN
+    RAISE EXCEPTION 'Enter the city/municipality that issued the Senior Citizen ID';
+  END IF;
+  IF v_type <> 'senior' THEN v_issuer := NULL; END IF;
 
   -- Lock the bills, then check them
   PERFORM 1 FROM public.billing b WHERE b.id = ANY (p_billing_ids) FOR UPDATE;
@@ -183,9 +226,21 @@ BEGIN
   SELECT b.patient_id::text AS pid, b.patient_name INTO v_first
     FROM public.billing b WHERE b.id = ANY (p_billing_ids) LIMIT 1;
 
-  INSERT INTO public.receipts (or_number, patient_id, patient_name, subtotal, discount_type, discount_id_no,
+  -- Senior Citizen discount: 60 or older on the payment date (RA 9994), when the birthdate is known
+  IF v_type = 'senior' AND v_first.pid IS NOT NULL THEN
+    BEGIN
+      SELECT nullif(btrim(p.birthdate::text), '')::date INTO v_birth
+        FROM public.patients p WHERE p.id::text = v_first.pid LIMIT 1;
+    EXCEPTION WHEN others THEN v_birth := NULL;  -- unreadable birthdate: not checked
+    END;
+    IF v_birth IS NOT NULL AND v_birth > ((now() AT TIME ZONE 'Asia/Manila')::date - INTERVAL '60 years') THEN
+      RAISE EXCEPTION 'The Senior Citizen discount is for patients 60 or older. This patient''s birthdate on file is %.', to_char(v_birth, 'Mon DD, YYYY');
+    END IF;
+  END IF;
+
+  INSERT INTO public.receipts (or_number, patient_id, patient_name, subtotal, discount_type, discount_id_no, discount_issued_by,
                                discount_amount, total, amount_received, change_due, item_count, received_by, received_by_id)
-  VALUES (v_or, v_first.pid, v_first.patient_name, v_sub, v_type, nullif(btrim(p_discount_id_no), ''),
+  VALUES (v_or, v_first.pid, v_first.patient_name, v_sub, v_type, v_idno, v_issuer,
           v_disc, v_total, p_amount_received, p_amount_received - v_total, v_n, v_me.full_name, v_me.id)
   RETURNING id INTO v_id;
 
@@ -256,7 +311,7 @@ BEGIN
   RETURN v_n;
 END $$;
 
-REVOKE ALL ON FUNCTION public.record_payment(UUID[], TEXT, TEXT, TEXT, NUMERIC) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION public.record_payment(UUID[], TEXT, TEXT, TEXT, NUMERIC) TO authenticated;
+REVOKE ALL ON FUNCTION public.record_payment(UUID[], TEXT, TEXT, TEXT, TEXT, NUMERIC) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.record_payment(UUID[], TEXT, TEXT, TEXT, TEXT, NUMERIC) TO authenticated;
 REVOKE ALL ON FUNCTION public.void_receipt(UUID, TEXT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.void_receipt(UUID, TEXT) TO authenticated;

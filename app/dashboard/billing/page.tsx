@@ -252,7 +252,7 @@ export default function BillingPage() {
       description:
         `Received payment OR #${input.orNumber} for ${chosen.length} test(s): ${chosen.map((b) => b.test_name).join(', ')}. ` +
         `Total ₱${(res.total ?? 0).toFixed(2)}` +
-        (input.discountType !== 'none' ? ` after ${DISCOUNT_LABEL[input.discountType]} (ID ${input.discountIdNo})` : ''),
+        (input.discountType !== 'none' ? ` after ${DISCOUNT_LABEL[input.discountType]} (ID ${input.discountIdNo}${input.discountIssuedBy ? `, ${input.discountIssuedBy}` : ''})` : ''),
     }).catch(() => {});
     await loadBilling();
     setPayDone({ orNumber: input.orNumber, total: res.total ?? 0, change: res.change ?? 0, receiptId: res.receiptId });

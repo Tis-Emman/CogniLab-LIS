@@ -1,8 +1,9 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import { supabase } from '@/lib/supabaseClient';
 import { CheckCircle, Printer, Receipt as ReceiptIcon, Search, X, XCircle } from 'lucide-react';
-import { DISCOUNT_LABEL, DiscountType, discountFor } from '@/lib/receipts';
+import { DISCOUNT_LABEL, DiscountType, ageOn, checkDiscountId, discountFor } from '@/lib/receipts';
 
 export interface PayableBill {
   id: string;
@@ -29,6 +30,7 @@ export interface PaymentInput {
   orNumber: string;
   discountType: DiscountType;
   discountIdNo: string;
+  discountIssuedBy: string;
   amountReceived: number;
 }
 
@@ -73,6 +75,9 @@ export default function ReceivePaymentDialog({
   const [ticked, setTicked] = useState<Set<string>>(new Set());
   const [discount, setDiscount] = useState<DiscountType>('none');
   const [idNo, setIdNo] = useState('');
+  const [issuedBy, setIssuedBy] = useState('');
+  // Birthdate of the chosen patient, for the Senior Citizen age check (undefined = not loaded)
+  const [birthdate, setBirthdate] = useState<string | null | undefined>(undefined);
   const [orNumber, setOrNumber] = useState('');
   const [received, setReceived] = useState('');
 
@@ -112,6 +117,19 @@ export default function ReceivePaymentDialog({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [patientKey]);
 
+  useEffect(() => {
+    setBirthdate(undefined);
+    if (!patientKey?.startsWith('id:')) { setBirthdate(null); return; }
+    let live = true;
+    supabase.from('patients').select('birthdate').eq('id', patientKey.slice(3)).maybeSingle()
+      .then(({ data }) => { if (live) setBirthdate((data as any)?.birthdate ?? null); }, () => { if (live) setBirthdate(null); });
+    return () => { live = false; };
+  }, [patientKey]);
+
+  const idCheck = checkDiscountId(discount, idNo);
+  const age = birthdate ? ageOn(birthdate) : null;
+  const tooYoung = discount === 'senior' && age !== null && age < 60;
+
   const chosen = groups.flatMap((g) => g.rows).filter((b) => ticked.has(String(b.id)));
   const subtotal = chosen.reduce((s, b) => s + (Number(b.amount) || 0), 0);
   const discountAmount = discountFor(chosen.map((b) => Number(b.amount) || 0), discount);
@@ -122,7 +140,9 @@ export default function ReceivePaymentDialog({
   const problem =
     chosen.length === 0 ? 'Tick at least one test to pay.'
     : !orNumber.trim() ? 'Enter the Official Receipt (OR) number.'
-    : discount !== 'none' && !idNo.trim() ? 'Enter the Senior Citizen / PWD ID number.'
+    : tooYoung ? `The Senior Citizen discount is for patients 60 or older. This patient is ${age}.`
+    : discount !== 'none' && idCheck.error ? idCheck.error
+    : discount === 'senior' && issuedBy.trim().length < 2 ? 'Enter the city/municipality that issued the Senior Citizen ID.'
     : Number.isNaN(receivedNum) || receivedNum < total ? 'Cash received is less than the total.'
     : null;
 
@@ -142,7 +162,7 @@ export default function ReceivePaymentDialog({
   return (
     <div className="fixed inset-0 bg-black/40 backdrop-blur-sm z-50 flex items-center justify-center p-4" style={{ animation: 'fadeIn 0.15s ease-out' }}>
       <form
-        onSubmit={(e) => { e.preventDefault(); if (!problem && !busy) onSubmit({ billingIds: chosen.map((b) => String(b.id)), orNumber: orNumber.trim(), discountType: discount, discountIdNo: idNo.trim(), amountReceived: receivedNum }); }}
+        onSubmit={(e) => { e.preventDefault(); if (!problem && !busy) onSubmit({ billingIds: chosen.map((b) => String(b.id)), orNumber: orNumber.trim(), discountType: discount, discountIdNo: idCheck.value || '', discountIssuedBy: discount === 'senior' ? issuedBy.trim() : '', amountReceived: receivedNum }); }}
         className="bg-white rounded-2xl shadow-2xl max-w-xl w-full overflow-hidden flex flex-col max-h-[92vh]"
       >
         <div className="bg-gradient-to-r from-[#3B6255] to-green-900 text-white px-6 py-5 flex items-start justify-between gap-4">
@@ -242,8 +262,28 @@ export default function ReceivePaymentDialog({
                 </div>
                 {!discountsAvailable && <p className="text-xs text-amber-700 mt-1">Discounts need database migration 023.</p>}
                 {discount !== 'none' && (
-                  <input value={idNo} onChange={(e) => setIdNo(e.target.value)} placeholder={discount === 'senior' ? 'Senior Citizen ID No.' : 'PWD ID No.'}
-                    className="mt-2 w-full px-4 py-2 border border-gray-300 rounded-lg text-gray-800 bg-white focus:ring-2 focus:ring-[#3B6255] outline-none" />
+                  <div className="mt-2 space-y-2">
+                    <div className={`grid gap-2 ${discount === 'senior' ? 'grid-cols-2' : 'grid-cols-1'}`}>
+                      <input value={idNo} onChange={(e) => setIdNo(e.target.value)}
+                        placeholder={discount === 'senior' ? 'OSCA / Senior Citizen ID No.' : 'PWD ID No. (e.g. 03-5402-013-0000001)'}
+                        className={`w-full px-4 py-2 border rounded-lg text-gray-800 bg-white focus:ring-2 focus:ring-[#3B6255] outline-none ${idNo.trim() && idCheck.error ? 'border-red-400' : 'border-gray-300'}`} />
+                      {discount === 'senior' && (
+                        <input value={issuedBy} onChange={(e) => setIssuedBy(e.target.value)} placeholder="Issued by (city/municipality)"
+                          className="w-full px-4 py-2 border border-gray-300 rounded-lg text-gray-800 bg-white focus:ring-2 focus:ring-[#3B6255] outline-none" />
+                      )}
+                    </div>
+                    {idNo.trim() && idCheck.error && <p className="text-xs text-red-600">{idCheck.error}</p>}
+                    {discount === 'pwd' && idCheck.value && idCheck.value !== idNo.trim().toUpperCase() && (
+                      <p className="text-xs text-gray-500">Saved as <b className="tabular-nums">{idCheck.value}</b></p>
+                    )}
+                    {discount === 'senior' && (
+                      tooYoung ? <p className="text-xs text-red-600">Patient is {age} — the Senior Citizen discount is for 60 and older.</p>
+                      : age !== null ? <p className="text-xs text-green-700">Patient is {age} years old.</p>
+                      : birthdate === undefined ? null
+                      : <p className="text-xs text-amber-700">No birthdate on file — check the patient&apos;s age on the ID.</p>
+                    )}
+                    <p className="text-[11px] text-gray-400">Check the ID card. The patient signs the printed receipt.</p>
+                  </div>
                 )}
               </div>
 
