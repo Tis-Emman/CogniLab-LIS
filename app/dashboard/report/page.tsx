@@ -201,6 +201,8 @@ export default function PrintReportPage() {
   // Save & Release: inline confirmation step, then a success / error message
   const [confirmingRelease, setConfirmingRelease] = useState(false);
   const [releaseMessage, setReleaseMessage] = useState<{ kind: "success" | "error"; text: string } | null>(null);
+  // Ticked results encoded / quality-checked by more than one MedTech (then nothing is guessed)
+  const [mixedSigners, setMixedSigners] = useState<{ encoders: { who: string; tests: string[] }[]; checkers: { who: string; tests: string[] }[] }>({ encoders: [], checkers: [] });
 
   // A record belongs to the patient by id when linked (migration 004), else by name.
   const ofPatient = (rec: any, patient: any) =>
@@ -215,8 +217,9 @@ export default function PrintReportPage() {
   // Find the test request for a patient: matches first + last name tokens (handles middle names,
   // "LAST, FIRST" ordering), prefers rows that have created_by, newest first.
   const findTestRequest = (patient: any) => {
-    // 1. The request the patient's results are linked to
-    const linkedIds = new Set(patientResults.map((r) => r.test_request_id).filter(Boolean));
+    // 1. The request the TICKED results are linked to (else any of the patient's results)
+    const ticked = patientResults.filter((r) => selectedResultIds.has(r.id));
+    const linkedIds = new Set((ticked.length ? ticked : patientResults).map((r) => r.test_request_id).filter(Boolean));
     const linked = testRequests.filter((tr) => linkedIds.has(tr.id));
     if (linked.length > 0) {
       return [...linked].sort((a, b) => new Date(b.created_at ?? 0).getTime() - new Date(a.created_at ?? 0).getTime())[0];
@@ -233,6 +236,24 @@ export default function PrintReportPage() {
       return new Date(b.created_at ?? 0).getTime() - new Date(a.created_at ?? 0).getTime();
     });
     return matches[0];
+  };
+
+  // ── Visits: one report covers ONE test request (visit) ─────────────────────
+  // A returning patient has results from several visits; each visit is its own
+  // report, signed by the MedTechs who encoded and checked THOSE results.
+  const visitKey = (r: any) => (r?.test_request_id ? String(r.test_request_id) : "unlinked");
+  const resultTime = (r: any) => new Date(r?.created_at ?? r?.date_created ?? 0).getTime();
+  const visitsOf = (rows: any[]) => {
+    const keys = [...new Set(rows.map(visitKey))];
+    return keys
+      .map((key) => {
+        const mine = rows.filter((r) => visitKey(r) === key);
+        const req = testRequests.find((tr) => String(tr.id) === key);
+        const time = req?.created_at ? new Date(req.created_at).getTime() : Math.max(0, ...mine.map(resultTime));
+        return { key, time, rows: [...mine].sort((a, b) => resultTime(b) - resultTime(a)) };
+      })
+      // Newest visit first; results not linked to a request last
+      .sort((a, b) => (a.key === "unlinked" ? 1 : 0) - (b.key === "unlinked" ? 1 : 0) || b.time - a.time);
   };
 
   // Loads everything the report depends on. Called on mount and again whenever
@@ -378,12 +399,15 @@ export default function PrintReportPage() {
       return;
     }
     checklistPatientRef.current = selectedPatientId;
-    // New patient: select all eligible results
-    setSelectedResultIds(new Set(eligible.map((r: any) => r.id)));
+    // New patient: tick only the newest visit that still has results to release
+    // (else the newest visit). Older visits stay in the list, unticked.
+    const visits = visitsOf(eligible);
+    const target = visits.find((v) => v.rows.some((r: any) => r.status === "approved")) ?? visits[0];
+    setSelectedResultIds(new Set((target?.rows ?? []).map((r: any) => r.id)));
     setShowPreview(false);
     setConfirmingRelease(false);
     setReleaseMessage(null);
-  }, [selectedPatientId, testResults, patients]);
+  }, [selectedPatientId, testResults, patients, testRequests]);
 
   // Signatories picked by hand survive a data refresh for the same patient
   // (e.g. after Save & Release), so Print uses the same names that were released.
@@ -406,28 +430,50 @@ export default function PrintReportPage() {
       setMedtech2Raw("");
       setMedtech1Manual(false);
       setMedtech2Manual(false);
+      setMixedSigners({ encoders: [], checkers: [] });
       return;
     }
     const patient = patients.find((p) => p.id === selectedPatientId);
     if (!patient) return;
 
-    // Junior medtech: from test_requests.created_by
+    // Signatories come from the TICKED results only, never from another visit.
     const testRequest = findTestRequest(patient);
-    // Encoder = who encoded the results (test_results.created_by, migration 009);
-    // older results fall back to whoever created the test request.
-    const createdBy = patientResults.find((r) => r.created_by)?.created_by ?? testRequest?.created_by ?? "";
+    const chosen = patientResults.filter((r) => selectedResultIds.has(r.id));
+    const norm = (v: any) => String(v ?? "").trim().toLowerCase();
+    const group = (pairs: { key: string; who: string; test: string }[]) => {
+      const m = new Map<string, { who: string; tests: string[] }>();
+      for (const x of pairs) {
+        const g = m.get(x.key) ?? { who: x.who, tests: [] };
+        g.tests.push(x.test);
+        m.set(x.key, g);
+      }
+      return [...m.values()];
+    };
 
-    // Senior medtech: from quality_checks.checked_by (newest check wins)
-    const resultIds = patientResults.map((r) => r.id);
-    const qc = qualityChecks
-      .filter((q) => resultIds.includes(q.test_result_id) && q.checked_by)
-      .sort((a, b) => new Date(b.created_at ?? 0).getTime() - new Date(a.created_at ?? 0).getTime())[0];
-    const checkedBy = qc?.checked_by ?? "";
+    // Encoder = who encoded each result (test_results.created_by, set by the database);
+    // older results without it fall back to whoever created their test request.
+    const encoders = group(chosen
+      .map((r) => {
+        const who = String(r.created_by || testRequests.find((tr) => tr.id === r.test_request_id)?.created_by || "").trim();
+        return { key: norm(who), who, test: r.test_name };
+      })
+      .filter((x) => x.who));
+    const createdBy = encoders.length === 1 ? encoders[0].who : encoders.length === 0 ? (testRequest?.created_by ?? "") : "";
 
-    console.log("[medtech] patient:", `${patient.first_name} ${patient.last_name}`);
-    console.log("[medtech] testRequests loaded:", testRequests.length, "| qualityChecks loaded:", qualityChecks.length);
-    console.log("[medtech] matched testRequest:", testRequest);
-    console.log("[medtech] created_by:", createdBy, "| checked_by:", checkedBy);
+    // Quality checker = the newest check of each ticked result
+    const latestQc: Record<string, any> = {};
+    for (const q of qualityChecks) {
+      if (!q.checked_by || !chosen.some((r) => r.id === q.test_result_id)) continue;
+      const prev = latestQc[q.test_result_id];
+      if (!prev || new Date(q.created_at ?? 0) >= new Date(prev.created_at ?? 0)) latestQc[q.test_result_id] = q;
+    }
+    const checkers = group(Object.values(latestQc).map((q: any) => ({
+      key: norm(q.checked_by_id || q.checked_by),
+      who: String(q.checked_by),
+      test: chosen.find((r) => r.id === q.test_result_id)?.test_name ?? "",
+    })));
+    const checkedBy = checkers.length === 1 ? checkers[0].who : "";
+    setMixedSigners({ encoders: encoders.length > 1 ? encoders : [], checkers: checkers.length > 1 ? checkers : [] });
 
     setMedtech1Raw(String(createdBy));
     setMedtech2Raw(String(checkedBy));
@@ -436,7 +482,7 @@ export default function PrintReportPage() {
     setMedtech2(manual?.m2 ?? resolveMedtechValue(checkedBy, directory, medtechList));
     setMedtech1Manual(!!manual?.m1);
     setMedtech2Manual(!!manual?.m2);
-  }, [selectedPatientId, patientResults, testRequests, qualityChecks, patients, directory, medtechList]);
+  }, [selectedPatientId, patientResults, selectedResultIds, testRequests, qualityChecks, patients, directory, medtechList]);
 
   const formatDate = formatReportDate;
   const formatDateTime = formatReportDateTime;
@@ -590,7 +636,11 @@ export default function PrintReportPage() {
   const allSelectedReleased = selectedResults.length > 0 && unreleasedSelected.length === 0;
   const isSenior = isSeniorMedtech(user);
   const signatoriesOk = !!medtech1 && !!medtech2 && medtech1.id !== medtech2.id;
-  const canRelease = isSenior && signatoriesOk && !hasUnpaid && selectedQCStatus === "eligible" && unreleasedSelected.length > 0;
+  // One report = one visit, signed by the people who did THOSE results
+  const selectedVisitCount = new Set(selectedResults.map(visitKey)).size;
+  const mixedVisits = selectedVisitCount > 1;
+  const mixedSignatories = mixedSigners.encoders.length > 0 || mixedSigners.checkers.length > 0;
+  const canRelease = isSenior && signatoriesOk && !mixedVisits && !mixedSignatories && !hasUnpaid && selectedQCStatus === "eligible" && unreleasedSelected.length > 0;
   // A released report shows the signatures saved at Save & Release (migration 016).
   // Results released before that have no saved release and use the current details.
   const signedRelease: any = (() => {
@@ -608,7 +658,9 @@ export default function PrintReportPage() {
   const signedAt = signedRelease ? formatDateTime(new Date(signedRelease.released_at)) : null;
   const hasSignature = (m: Medtech | null) => !!m && !!(m.signatureImage || m.signatureFile);
 
-  const canPrint = isSenior && allSelectedReleased && (signedRelease ? true : signatoriesOk);
+  // Each release prints on its own, with the signatures it was released with
+  const mixedReleases = releaseBatches > 1;
+  const canPrint = isSenior && allSelectedReleased && !mixedVisits && !mixedReleases && (signedRelease ? true : signatoriesOk && !mixedSignatories);
 
   const saveAndRelease = async () => {
     if (!canRelease || releasing) return; // Senior MedTech only (also enforced in the database)
@@ -858,7 +910,24 @@ export default function PrintReportPage() {
 
                 {/* Result checklist */}
                 <div className="divide-y divide-gray-100 max-h-64 overflow-y-auto">
-                  {patientResults.map((r) => {
+                  {visitsOf(patientResults).map((v, vi) => (
+                    <React.Fragment key={v.key}>
+                    <div className="px-4 py-2 bg-gray-50 flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-bold text-gray-500 uppercase tracking-wide">
+                        {v.key === "unlinked" ? "Older records (no test request)" : `Visit · requested ${formatDateTime(new Date(v.time))}`}
+                        {vi === 0 && v.key !== "unlinked" && <span className="ml-2 normal-case text-[10px] font-bold text-[#3B6255] bg-[#CBDED3] px-1.5 py-0.5 rounded">Newest</span>}
+                      </span>
+                      {!(selectedResultIds.size === v.rows.length && v.rows.every((r: any) => selectedResultIds.has(r.id))) && (
+                        <button
+                          type="button"
+                          onClick={() => { setSelectedResultIds(new Set(v.rows.map((r: any) => r.id))); resetPreview(); }}
+                          className="text-[11px] font-semibold text-[#3B6255] hover:underline flex-shrink-0"
+                        >
+                          Select only this visit
+                        </button>
+                      )}
+                    </div>
+                  {v.rows.map((r: any) => {
                     const isChecked = selectedResultIds.has(r.id);
                     const statusStyle = STATUS_STYLES[r.status] ?? STATUS_STYLES["pending"];
                     return (
@@ -884,6 +953,8 @@ export default function PrintReportPage() {
                       </label>
                     );
                   })}
+                    </React.Fragment>
+                  ))}
                 </div>
 
                 {/* Footer count */}
@@ -892,6 +963,33 @@ export default function PrintReportPage() {
                     {selectedResultIds.size} of {patientResults.length} result{patientResults.length !== 1 ? "s" : ""} selected for this report
                   </p>
                 </div>
+
+                {/* One report = one visit, signed by the people who did those results */}
+                {mixedVisits ? (
+                  <div className="bg-red-50 border-t border-red-200 px-4 py-3">
+                    <p className="text-xs font-bold text-red-700 flex items-center gap-1"><AlertTriangle className="w-3.5 h-3.5 flex-shrink-0" />Results from {selectedVisitCount} different visits are ticked</p>
+                    <p className="text-xs text-red-600 mt-0.5">A report covers one visit, so its signatures belong to that visit&apos;s results. Use &quot;Select only this visit&quot; above.</p>
+                  </div>
+                ) : mixedSignatories ? (
+                  <div className="bg-red-50 border-t border-red-200 px-4 py-3">
+                    <p className="text-xs font-bold text-red-700 flex items-center gap-1"><AlertTriangle className="w-3.5 h-3.5 flex-shrink-0" />
+                      {mixedSigners.encoders.length > 0
+                        ? `These results were encoded by ${mixedSigners.encoders.length} MedTechs`
+                        : `These results were quality-checked by ${mixedSigners.checkers.length} MedTechs`}
+                    </p>
+                    <ul className="text-xs text-red-600 mt-1 list-disc list-inside space-y-0.5">
+                      {(mixedSigners.encoders.length > 0 ? mixedSigners.encoders : mixedSigners.checkers).map((g) => (
+                        <li key={g.who}><span className="font-semibold">{g.who}</span>: {g.tests.join(", ")}</li>
+                      ))}
+                    </ul>
+                    <p className="text-xs text-red-600 mt-1">Each report is signed by the people who did its results. Untick one group and release them separately.</p>
+                  </div>
+                ) : mixedReleases && allSelectedReleased ? (
+                  <div className="bg-amber-50 border-t border-amber-200 px-4 py-3">
+                    <p className="text-xs font-bold text-amber-800 flex items-center gap-1"><AlertTriangle className="w-3.5 h-3.5 flex-shrink-0" />These results were released in {releaseBatches} separate releases</p>
+                    <p className="text-xs text-amber-700 mt-0.5">Print each release on its own, so every result shows the signatures it was released with.</p>
+                  </div>
+                ) : null}
               </div>
             )}
 
@@ -951,7 +1049,7 @@ export default function PrintReportPage() {
                       </div>
                     ))}
                     {releaseBatches > 1 && (
-                      <p className="text-xs text-green-800">These results were released in {releaseBatches} separate releases; the newest one&apos;s signatures are shown.</p>
+                      <p className="text-xs text-amber-800">These results were released in {releaseBatches} separate releases. Untick to print one release at a time.</p>
                     )}
                   </div>
                 ) : (<>
@@ -963,10 +1061,12 @@ export default function PrintReportPage() {
                   <p className="text-xs text-gray-400">{formatLicense(pathologist.license)}</p>
                 </div>
 
-                {/* Junior MedTech — auto from test_requests.created_by */}
+                {/* Encoder: who encoded the ticked results (test_results.created_by) */}
                 <div className={`p-3 rounded-lg border ${medtech1 && !medtech1Manual ? "bg-[#F0F4F1] border-[#CBDED3]" : "bg-yellow-50 border-yellow-200"}`}>
                   <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1">Medical Technologist (Encoder)</p>
-                  {medtech1 && !medtech1Manual ? (
+                  {mixedSigners.encoders.length > 0 ? (
+                    <p className="text-xs text-red-700">Encoded by {mixedSigners.encoders.map((g) => g.who).join(" and ")}. Release each one&apos;s results separately.</p>
+                  ) : medtech1 && !medtech1Manual ? (
                     <>
                       <p className="text-sm font-bold text-gray-800">{medtech1.displayName}</p>
                       <p className="text-xs text-gray-400">{formatLicense(medtech1.license)}</p>
@@ -992,10 +1092,12 @@ export default function PrintReportPage() {
                   )}
                 </div>
 
-                {/* Senior MedTech — auto from quality_checks.checked_by */}
+                {/* Quality checker: who checked the ticked results (quality_checks.checked_by) */}
                 <div className={`p-3 rounded-lg border ${medtech2 && !medtech2Manual ? "bg-[#F0F4F1] border-[#CBDED3]" : "bg-yellow-50 border-yellow-200"}`}>
                   <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1">Medical Technologist (Quality Check)</p>
-                  {medtech2 && !medtech2Manual ? (
+                  {mixedSigners.checkers.length > 0 ? (
+                    <p className="text-xs text-red-700">Quality-checked by {mixedSigners.checkers.map((g) => g.who).join(" and ")}. Release each one&apos;s results separately.</p>
+                  ) : medtech2 && !medtech2Manual ? (
                     <>
                       <p className="text-sm font-bold text-gray-800">{medtech2.displayName}</p>
                       <p className="text-xs text-gray-400">{formatLicense(medtech2.license)}</p>
