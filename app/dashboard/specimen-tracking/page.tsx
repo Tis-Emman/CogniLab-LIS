@@ -1,4 +1,6 @@
 "use client";
+import SortSelect from "@/components/SortSelect";
+import { sortRecords, useSortPreference } from "@/lib/sorting";
 
 import Link from "next/link";
 import React, { useState, useEffect, useRef } from "react";
@@ -1076,6 +1078,7 @@ export default function SpecimenTrackingPage() {
   const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [search, setSearch] = useState("");
+  const [specimenSort, setSpecimenSort] = useSortPreference("specimen-tracking");
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [testResultPopup, setTestResultPopup] = useState<SpecimenRecord | null>(null);
   // Results already encoded, used to tell which "Test Complete" specimens are done
@@ -1220,7 +1223,7 @@ export default function SpecimenTrackingPage() {
   const counts = Object.fromEntries(PIPELINE.map((s) => [s.key, specimens.filter((sp) => sp.status === s.key).length]));
 
   // ── Filter ──
-  const filtered = specimens.filter((s) => {
+  const filtered = sortRecords(specimens, specimenSort, (s: any) => s.patient_name, (s: any) => s.created_at).filter((s) => {
     if (statusFilter !== "all" && s.status !== statusFilter) return false;
     if (search) {
       const q = search.toLowerCase();
@@ -1271,6 +1274,7 @@ export default function SpecimenTrackingPage() {
               className="w-full pl-9 pr-8 py-2 border border-gray-200 rounded-lg text-sm text-gray-700 bg-gray-50 focus:bg-white focus:ring-2 focus:ring-[#3B6255] focus:border-transparent outline-none transition" />
             {search && <button onClick={() => setSearch("")} className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-gray-400 hover:text-gray-600" aria-label="Clear search"><X className="w-4 h-4" /></button>}
           </div>
+          <SortSelect value={specimenSort} onChange={setSpecimenSort} className="sm:w-44" />
           <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}
             className="px-3 py-2 border border-gray-200 rounded-lg text-sm text-gray-700 bg-gray-50 focus:bg-white focus:ring-2 focus:ring-[#3B6255] focus:border-transparent outline-none transition">
             <option value="all">All Statuses</option>

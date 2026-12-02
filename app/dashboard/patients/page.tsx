@@ -1,4 +1,6 @@
 "use client";
+import SortSelect from "@/components/SortSelect";
+import { sortRecords, useSortPreference } from "@/lib/sorting";
 
 import React, { useState, useEffect } from "react";
 import PhoneInputMask from "@/components/PhoneInputMask";
@@ -106,6 +108,7 @@ export default function PatientsPage() {
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [patientToDelete, setPatientToDelete] = useState<Patient | null>(null);
   const [searchTerm, setSearchTerm] = useState("");
+  const [patientSort, setPatientSort] = useSortPreference("patients");
 
   // ── Edit Demographics Modal State ────────────────────────────────────────
   const [showEditModal, setShowEditModal] = useState(false);
@@ -1038,6 +1041,7 @@ export default function PatientsPage() {
             <h2 className="text-2xl font-bold text-gray-800">
               Registered Patients ({patients.length})
             </h2>
+            <div className="flex flex-col sm:flex-row gap-3">
             <div className="relative">
               <input
                 type="text"
@@ -1067,6 +1071,8 @@ export default function PatientsPage() {
                   <X className="w-4 h-4" />
                 </button>
               )}
+            </div>
+            <SortSelect value={patientSort} onChange={setPatientSort} className="sm:w-44" />
             </div>
           </div>
         </div>
@@ -1102,7 +1108,7 @@ export default function PatientsPage() {
               </tr>
             </thead>
             <tbody>
-              {patients
+              {sortRecords(patients, patientSort, (p: any) => `${p.first_name} ${p.last_name}`, (p: any) => p.created_at || p.date_registered)
                 .filter((patient) => {
                   if (!searchTerm) return true;
                   const search = searchTerm.toLowerCase();

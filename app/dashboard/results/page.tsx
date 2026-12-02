@@ -1,4 +1,6 @@
 "use client";
+import SortSelect from "@/components/SortSelect";
+import { sortRecords, useSortPreference } from "@/lib/sorting";
 
 import { useState, useEffect } from "react";
 import Link from "next/link";
@@ -562,6 +564,7 @@ export default function TestResultsPage() {
   const [patients, setPatients] = useState<any[]>([]);
   const [billings, setBillings] = useState<any[]>([]);
   const [searchTerm, setSearchTerm] = useState("");
+  const [resultSort, setResultSort] = useSortPreference("results");
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [expandedStepperId, setExpandedStepperId] = useState<string | null>(
     null,
@@ -3184,6 +3187,7 @@ export default function TestResultsPage() {
                   </button>
                 )}
               </div>
+              <SortSelect value={resultSort} onChange={setResultSort} className="sm:w-44" />
               <select
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value)}
@@ -3231,7 +3235,7 @@ export default function TestResultsPage() {
               </tr>
             </thead>
             <tbody>
-              {results
+              {sortRecords(results, resultSort, (r: any) => r.patient_name, (r: any) => r.created_at || r.date_created)
                 .filter((result) => {
                   if (searchTerm) {
                     const s = searchTerm.toLowerCase();

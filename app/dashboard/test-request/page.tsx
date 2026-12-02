@@ -1,4 +1,6 @@
 "use client";
+import SortSelect from "@/components/SortSelect";
+import { sortRecords, useSortPreference } from "@/lib/sorting";
 
 import React, { useState, useEffect } from "react";
 import {
@@ -284,6 +286,7 @@ export default function TestRequestPage() {
   // Filters
   const [filterStatus, setFilterStatus] = useState("");
   const [filterSearch, setFilterSearch] = useState("");
+  const [requestSort, setRequestSort] = useSortPreference("test-request");
 
   // Expand row
   const [expandedId, setExpandedId] = useState<string | null>(null);
@@ -501,7 +504,7 @@ export default function TestRequestPage() {
   };
 
   // ── Filtered list ─────────────────────────────────────────────────────────────
-  const filteredRequests = testRequests.filter((r) => {
+  const filteredRequests = sortRecords(testRequests, requestSort, (r: any) => r.patient_name, (r: any) => r.created_at).filter((r) => {
     if (filterStatus && r.status !== filterStatus) return false;
     if (
       filterSearch &&
@@ -820,7 +823,7 @@ export default function TestRequestPage() {
         <h2 className="text-lg font-bold text-gray-800 mb-4">
           Filter Records
         </h2>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <div>
             <label className="block text-sm font-semibold text-gray-700 mb-2">
               Filter by Status
@@ -851,6 +854,12 @@ export default function TestRequestPage() {
                 className="w-full pl-10 pr-4 py-2 border border-gray-300 rounded-lg text-gray-800 focus:ring-2 focus:ring-[#3B6255] focus:border-transparent outline-none transition bg-white"
               />
             </div>
+          </div>
+          <div>
+            <label className="block text-sm font-semibold text-gray-700 mb-2">
+              Sort by
+            </label>
+            <SortSelect value={requestSort} onChange={setRequestSort} />
           </div>
         </div>
       </div>

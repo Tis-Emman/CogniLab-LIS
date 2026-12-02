@@ -1,4 +1,6 @@
 'use client';
+import SortSelect from "@/components/SortSelect";
+import { sortRecords, useSortPreference } from "@/lib/sorting";
 
 import { useState, useEffect } from 'react';
 import { CheckCircle, Clock, TrendingUp, AlertCircle, Download, FileText, Banknote, Trash2, Undo2, Receipt, X, XCircle, Lock } from 'lucide-react';
@@ -34,6 +36,7 @@ export default function BillingPage() {
   const [billings, setBillings] = useState<BillingRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
+  const [billingSort, setBillingSort] = useSortPreference('billing');
   const [paymentFilter, setPaymentFilter] = useState<string>('all');
   const [billingError, setBillingError] = useState<string | null>(null);
   // "Mark Paid" dialog: records the official receipt (OR) number
@@ -64,7 +67,9 @@ export default function BillingPage() {
     }
     return true;
   };
-  const visibleBillings = billings.filter(matchesFilters);
+  // Same order in the table, the CSV and the printed report
+  const sortedBillings = sortRecords(billings, billingSort, (b: any) => b.patient_name || b.patientName, (b: any) => b.created_at || b.date_created);
+  const visibleBillings = sortedBillings.filter(matchesFilters);
 
   // date_paid is stored in UTC without a time zone; show it in Philippine time
   const phDateTime = (ts?: string | null) => {
@@ -480,6 +485,7 @@ export default function BillingPage() {
                   </button>
                 )}
               </div>
+              <SortSelect value={billingSort} onChange={setBillingSort} className="sm:w-44" />
               <select
                 value={paymentFilter}
                 onChange={(e) => setPaymentFilter(e.target.value)}
@@ -526,7 +532,7 @@ export default function BillingPage() {
               </tr>
             </thead>
             <tbody>
-              {billings.length > 0 && billings
+              {billings.length > 0 && sortedBillings
                 .filter((billing) => {
                   // Search filter
                   if (searchTerm) {
