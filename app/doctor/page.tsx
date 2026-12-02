@@ -87,6 +87,8 @@ export default function DoctorDashboardPage() {
   const [patients, setPatients] = useState<Record<string, any>>({});
   // One report, or all of a patient's reports stacked (each stays its own signed report)
   const [previews, setPreviews] = useState<Preview[] | null>(null);
+  // All reports: one merged report (default) or each report on its own
+  const [mergeView, setMergeView] = useState(true);
   const [previewLoading, setPreviewLoading] = useState<string | null>(null);
   const previewRef = useRef<HTMLDivElement>(null);
   const printPreview = useReactToPrint({ contentRef: previewRef, documentTitle: 'CogniLab Laboratory Report' });
@@ -289,6 +291,7 @@ export default function DoctorDashboardPage() {
     const built = (await Promise.all(list.map((x) => buildPreview(x, resultsFor(x))))).filter(Boolean) as Preview[];
     setPreviewLoading(null);
     if (built.length === 0) return;
+    setMergeView(true);
     setPreviews(built);
     await logActivity({
       user_id: user.id,
@@ -300,6 +303,39 @@ export default function DoctorDashboardPage() {
       description: `${user.full_name} viewed all ${built.length} lab report(s) of ${r.patient_name}`,
     });
   };
+
+  /**
+   * All of the patient's released results in ONE report. Each test carries its
+   * request date. The signatures are shown when the same MedTechs signed every
+   * report; otherwise the signature lines point to the individual reports.
+   */
+  const merged = useMemo<Preview | null>(() => {
+    if (!previews || previews.length < 2) return null;
+    const newest = previews[0];
+    const oldest = previews[previews.length - 1];
+    const short = (iso: string) =>
+      new Date(iso).toLocaleDateString('en-US', { month: 'short', day: '2-digit', year: 'numeric', timeZone: 'Asia/Manila' });
+    const tests = [...previews].reverse().flatMap((p) =>
+      p.report.tests.map((t) => ({ ...t, name: `${t.name} (${short(p.request.created_at)})` })));
+    const key = (sg: Signatory | null) => `${sg?.displayName ?? ''}|${sg?.license ?? ''}`;
+    const same = (pick: (p: Preview) => Signatory | null) => previews.every((p) => key(pick(p)) === key(pick(newest)));
+    const multiple: Signatory = { id: 'multiple', displayName: 'See the individual reports', license: '', signatureFile: '' };
+    const sameSigners = same((p) => p.encoder) && same((p) => p.qualityChecker);
+    return {
+      request: newest.request,
+      report: {
+        ...newest.report,
+        dateRequested: oldest.report.dateRequested,
+        dateReceived: oldest.report.dateReceived,
+        dateReleased: newest.report.dateReleased,
+        tests,
+      },
+      encoder: same((p) => p.encoder) ? newest.encoder : multiple,
+      qualityChecker: same((p) => p.qualityChecker) ? newest.qualityChecker : multiple,
+      pathologist: same((p) => p.pathologist) ? newest.pathologist : multiple,
+      signedAt: sameSigners ? newest.signedAt : null,
+    };
+  }, [previews]);
 
   const counts = useMemo(() => {
     const c = { total: requests.length, pending: 0, in_progress: 0, completed: 0 };
@@ -561,6 +597,12 @@ export default function DoctorDashboardPage() {
                   {previews.length > 1 ? ' · newest first, each report on its own pages' : ''}
                 </p>
                 {previews.length > 1 && (
+                  <div className="inline-flex mt-2 mr-2 rounded-lg border border-gray-300 overflow-hidden text-xs font-semibold">
+                    <button onClick={() => setMergeView(true)} className={`px-3 py-1 ${mergeView ? 'bg-[#3B6255] text-white' : 'bg-white text-gray-600 hover:bg-gray-50'}`}>One merged report</button>
+                    <button onClick={() => setMergeView(false)} className={`px-3 py-1 ${!mergeView ? 'bg-[#3B6255] text-white' : 'bg-white text-gray-600 hover:bg-gray-50'}`}>Separate reports</button>
+                  </div>
+                )}
+                {previews.length > 1 && !mergeView && (
                   <div className="flex flex-wrap gap-1 mt-2">
                     {previews.map((p, i) => (
                       <a key={p.request.id} href={`#report-${i}`} className="text-[11px] font-semibold text-[#3B6255] bg-[#F0F4F1] hover:bg-[#CBDED3] px-2 py-0.5 rounded">
@@ -584,7 +626,15 @@ export default function DoctorDashboardPage() {
             </div>
             <div className="p-4 md:p-6">
               <div ref={previewRef}>
-                {previews.map((p, i) => (
+                {merged && mergeView ? (
+                  <LabReportDocument
+                    report={merged.report}
+                    encoder={merged.encoder}
+                    qualityChecker={merged.qualityChecker}
+                    pathologist={merged.pathologist}
+                    signedAt={merged.signedAt}
+                  />
+                ) : previews.map((p, i) => (
                   <div key={p.request.id} id={`report-${i}`} style={i > 0 ? { breakBefore: 'page', marginTop: 24 } : undefined}>
                     <LabReportDocument
                       report={p.report}
@@ -597,7 +647,11 @@ export default function DoctorDashboardPage() {
                 ))}
               </div>
               <p className="text-xs text-gray-500 italic mt-3 text-center">
-                Released results only. {previews.length > 1 ? 'Each report is a separate signed report of one test request. ' : ''}The official signed report is issued by the laboratory.
+                Released results only.{' '}
+                {previews.length > 1 && mergeView
+                  ? `Merged view of ${previews.length} reports; each test shows its request date. `
+                  : previews.length > 1 ? 'Each report is a separate signed report of one test request. ' : ''}
+                The official signed report is issued by the laboratory.
               </p>
             </div>
           </div>
