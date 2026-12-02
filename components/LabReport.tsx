@@ -378,17 +378,6 @@ export const LabReportDocument = forwardRef<HTMLDivElement, LabReportDocumentPro
             );
           })()}
 
-          {/* ── LEGEND ── */}
-          {report.tests.some((t) => shouldShowReferenceRange(t.name)) && (
-            <div style={{ borderTop: "1.5px solid #000", paddingTop: "6px", marginBottom: "12px", fontFamily: "Arial, sans-serif", fontSize: "8pt", display: "flex", gap: "24px" }}>
-              <span><strong>LEGEND:</strong></span>
-              <span>↑ - High</span>
-              <span>↑↑ - Alert Value High</span>
-              <span>↓ - Low</span>
-              <span>↓↓ - Alert Value Low</span>
-            </div>
-          )}
-
           {/* ── SIGNATURE SECTION (bottom of the sheet; once, at the end when printed) ── */}
           <div className="lr-sign" style={{ marginTop: "auto", borderTop: "1.5px solid #000", paddingTop: "8px", fontFamily: "Arial, sans-serif" }}>
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: "16px", textAlign: "center" }}>
