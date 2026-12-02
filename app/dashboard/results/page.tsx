@@ -167,6 +167,7 @@ interface TestResult {
   date_created: string;
   price?: number;
   paymentStatus?: "paid" | "unpaid";
+  test_request_id?: string | null;
   abnormal?: "normal" | "high" | "low";
 }
 
@@ -763,6 +764,27 @@ export default function TestResultsPage() {
       });
     return () => { active = false; };
   }, [selectedRequestId, selectedPatientId]);
+
+  // The bill a result belongs to: its own test request first (by id), then the
+  // patient's bills by name. "Hemoglobin (Male)" belongs to the "Hemoglobin" bill,
+  // and panels saved as parts (Lipid Profile -> Total Cholesterol, …) to the
+  // request's bill in the same section.
+  const billFor = (r: TestResult, billName: string) => {
+    const low = (v?: string | null) => (v ?? "").trim().toLowerCase();
+    const name = low(billName);
+    const sameTest = (b: any) => low(b.test_name) === name || name.startsWith(low(b.test_name) + " (");
+    const pick = (list: any[]) => list.find((b) => b.status === "paid") ?? list[0];
+    const ofRequest = r.test_request_id
+      ? billings.filter((b) => b.test_request_id && String(b.test_request_id) === String(r.test_request_id))
+      : [];
+    const ofPatient = billings.filter((b) => b.patient_name === r.patient_name);
+    for (const list of [ofRequest, ofPatient]) {
+      const hit = list.filter(sameTest);
+      if (hit.length) return pick(hit);
+    }
+    const sameSection = ofRequest.filter((b) => low(b.section) === low(r.section));
+    return sameSection.length ? pick(sameSection) : undefined;
+  };
 
   const loadResults = async () => {
     setLoading(true);
@@ -1789,7 +1811,7 @@ export default function TestResultsPage() {
                 </p>
               )}
               {/* Unpaid billing warning */}
-              {patientName && (() => {
+              {patientName && !editingId && (() => {
                 const hasUnpaid = billings.some(
                   (b) => b.patient_name === patientName && (b.status || b.paymentStatus) !== "paid"
                 );
@@ -3238,11 +3260,7 @@ export default function TestResultsPage() {
                     ? "CBC"
                     : result.test_name;
                   const price = getTestPrice(billingTestName, result.section);
-                  const billing = billings.find(
-                    (b) =>
-                      b.test_name === billingTestName &&
-                      b.patient_name === result.patient_name,
-                  );
+                  const billing = billFor(result, billingTestName);
                   const abnormal = getAbnormalStatus(
                     result.result_value,
                     result.test_name,

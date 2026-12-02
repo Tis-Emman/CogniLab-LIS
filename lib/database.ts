@@ -889,9 +889,10 @@ export const updateTestResult = async (
     if (oldData.status === 'released') {
       throw new Error('This result is already released and locked. A Senior MedTech must use "Amend" first.');
     }
-    // An edit can't move a result to another patient or section.
-    const { patient_name, patient_id, test_request_id, section, ...rest } = result;
-    void patient_name; void patient_id; void test_request_id; void section;
+    // An edit can't move a result to another patient, section or test
+    // (renaming the test would also detach it from its paid bill).
+    const { patient_name, patient_id, test_request_id, section, test_name, ...rest } = result;
+    void patient_name; void patient_id; void test_request_id; void section; void test_name;
     result = rest;
     // Any change to the values goes (back) to a Senior MedTech for verification.
     if (['pending', 'encoding', 'approved'].includes(oldData.status)) {
