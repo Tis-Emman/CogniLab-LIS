@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useMemo } from "react";
+import { alertLines, useReferenceRanges } from '@/lib/abnormal';
 import { useRouter } from "next/navigation";
 import {
   ShieldCheck,
@@ -517,6 +518,7 @@ const isSeniorOrAbove = (user: any): boolean => {
 // ─── Main Component ───────────────────────────────────────────────────────────
 
 export default function QualityCheckingPage() {
+  useReferenceRanges(); // alert-value check below uses the laboratory's list
   const { user } = useAuth();
   const runBusy = useBusy();
   const router = useRouter();
@@ -1073,6 +1075,17 @@ export default function QualityCheckingPage() {
               </div>
             )}
           </div>
+
+          {/* ── Alert (critical) values in this result: the checker must see them ── */}
+          {selectedResult && alertLines(selectedResult as any).length > 0 && (
+            <div className="mb-6 rounded-lg border-2 border-red-300 bg-red-50 px-4 py-3 text-sm text-red-800">
+              <p className="font-bold flex items-center gap-2"><AlertTriangle className="w-4 h-4" /> Alert value — notify the requesting physician</p>
+              <ul className="mt-1 ml-6 list-disc font-semibold">
+                {alertLines(selectedResult as any).map((l) => <li key={l}>{l}</li>)}
+              </ul>
+              <p className="mt-1 text-xs text-red-700">Outside the laboratory&apos;s critical value limits (Reference Ranges). Confirm the value before approving.</p>
+            </div>
+          )}
 
           {/* ── QC Checklist ─────────────────────────────────────────────── */}
           <div className="mb-6">

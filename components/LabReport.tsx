@@ -8,6 +8,7 @@
 import React, { forwardRef, useEffect, useState } from "react";
 import { formatLicense } from "@/lib/userInput";
 import { LAB_NAME, SERVICE_AREA } from "@/config/constants";
+import { ABNORMAL_ARROW, classifyResult, formatRange, rangeFor, useReferenceRanges } from "@/lib/abnormal";
 
 const DROPDOWN_TESTS = [
   "ABO Blood Typing","Rh Typing","Crossmatching","Antibody Screening",
@@ -21,73 +22,6 @@ const DROPDOWN_TESTS = [
 
 const shouldShowReferenceRange = (testName: string): boolean =>
   !DROPDOWN_TESTS.includes(testName);
-
-export function getAbnormalStatus(
-  resultValue: string,
-  referenceRange: string
-): "high" | "low" | "normal" | null {
-  const num = parseFloat(resultValue);
-  if (isNaN(num) || !referenceRange) return null;
-  const ltMatch = referenceRange.match(/^[<≤]\s*([\d.]+)/);
-  const gtMatch = referenceRange.match(/^[>≥]\s*([\d.]+)/);
-  const rangeMatch = referenceRange.match(/([\d.]+)\s*[-–]\s*([\d.]+)/);
-  if (ltMatch) { const max = parseFloat(ltMatch[1]); return num > max ? "high" : "normal"; }
-  if (gtMatch) { const min = parseFloat(gtMatch[1]); return num < min ? "low" : "normal"; }
-  if (rangeMatch) {
-    const min = parseFloat(rangeMatch[1]);
-    const max = parseFloat(rangeMatch[2]);
-    if (num < min) return "low";
-    if (num > max) return "high";
-    return "normal";
-  }
-  return null;
-}
-
-const TEST_REFERENCE_RANGES_FLAT: Record<string, { min?: number; max?: number; unit?: string }> = {
-  // CBC differential
-  "Neutrophils":          { min: 45,   max: 75,   unit: "%"        },
-  "Lymphocytes":          { min: 16,   max: 46,   unit: "%"        },
-  "Monocytes":            { min: 4,    max: 11,   unit: "%"        },
-  "Eosinophils":          { min: 0,    max: 8,    unit: "%"        },
-  "Basophils":            { min: 0,    max: 3,    unit: "%"        },
-  // RBC Indices
-  "MCV":                  { min: 80,   max: 100,  unit: "fL"       },
-  "MCH":                  { min: 27,   max: 31,   unit: "pg"       },
-  "RDW":                  { min: 11.5, max: 14.5, unit: "%"        },
-  // CBC extras
-  "Hemoglobin (Male)":    { min: 14.0, max: 17.0, unit: "g/dL"    },
-  "Hemoglobin (Female)":  { min: 12.0, max: 15.0, unit: "g/dL"    },
-  "Hematocrit (Male)":    { min: 40,   max: 54,   unit: "%"        },
-  "Hematocrit (Female)":  { min: 37,   max: 47,   unit: "%"        },
-  "Platelet Count":       { min: 150,  max: 450,  unit: "x10^9/L" },
-  "Peripheral Blood Smear": {                     unit: ""         },
-  // PT/INR/PTT
-  "PT":                   { min: 11.0, max: 13.5, unit: "seconds"  },
-  "INR":                  { min: 0.8,  max: 1.2,  unit: ""         },
-  "aPTT":                 { min: 25.0, max: 35.0, unit: "seconds"  },
-  // ESR
-  "ESR (Male)":           { min: 0,    max: 15,   unit: "mm/hr"   },
-  "ESR (Female)":         { min: 0,    max: 15,   unit: "mm/hr"   },
-  "ESR":                  { min: 0,    max: 15,   unit: "mm/hr"   },
-  // Urinalysis
-  "pH":                   { min: 4.5,  max: 8.0,  unit: ""         },
-  "Urobilinogen":         { min: 0.2,  max: 1.0,  unit: ""         },
-  "WBC":                  { min: 0,    max: 5,    unit: "/hpf"     },
-  "RBC":                  { min: 0,    max: 2,    unit: "/hpf"     },
-  // ABG
-  "pCO2":                 { min: 35,   max: 45,   unit: "mm Hg"   },
-  "PO2":                  { min: 80,   max: 100,  unit: "mm Hg"   },
-  "SaO2":                 { min: 90,              unit: "%"        },
-  "HCO3":                 { min: 22,   max: 26,   unit: "mEq/L"   },
-  // Electrolytes
-  "Na+":                  { min: 135,  max: 145,  unit: "mmol/L"  },
-  "K+":                   { min: 3.4,  max: 5.0,  unit: "mmol/L"  },
-  "Cl-":                  { min: 95,   max: 108,  unit: "mmol/L"  },
-  "Bicarbonate":          { min: 20,   max: 32,   unit: "mmol/L"  },
-  "Ca++":                 { min: 8.5,  max: 10.5, unit: "mg/dL"   },
-  "Phosphorus":           { min: 3.0,  max: 4.5,  unit: "mmol/L"  },
-  "Mg++":                 { min: 1.8,  max: 3.0,  unit: "mg/dL"   },
-};
 
 export const PATHOLOGIST = {
   displayName: "Elizabeth E. Chua, MD, FPSP",
@@ -182,6 +116,7 @@ interface LabReportDocumentProps {
 
 export const LabReportDocument = forwardRef<HTMLDivElement, LabReportDocumentProps>(
   function LabReportDocument({ report, encoder, qualityChecker, pathologist, signedAt, draft = false }, ref) {
+    useReferenceRanges(); // flags and sub-line ranges use the laboratory's current list
     const path: Signatory = pathologist ?? { id: "pathologist", ...PATHOLOGIST };
     const footer = (
       <div style={{ borderTop: "1px solid #ccc", paddingTop: "5px", textAlign: "center", fontFamily: "Arial, sans-serif", fontSize: "7.5pt", color: "#666" }}>
@@ -300,13 +235,10 @@ export const LabReportDocument = forwardRef<HTMLDivElement, LabReportDocumentPro
                       if (colonIdx === -1) { rows.push({ label: line, result: "", referenceRange: "", unit: "", indent: true }); continue; }
                       const subLabel = line.slice(0, colonIdx).trim();
                       const val = line.slice(colonIdx + 1).trim();
-                      const subRef = (TEST_REFERENCE_RANGES_FLAT as any)[subLabel];
-                      const subRangeStr = subRef
-                        ? subRef.min !== undefined && subRef.max !== undefined
-                          ? `${subRef.min} – ${subRef.max}`
-                          : subRef.min !== undefined ? `> ${subRef.min}` : subRef.max !== undefined ? `< ${subRef.max}` : ""
-                        : "";
-                      const subUnit = subRef?.unit ?? test.unit ?? "";
+                      // Sub-line ranges come from the laboratory's list (lib/abnormal.ts)
+                      const subRef = rangeFor(subLabel);
+                      const subRangeStr = formatRange(subRef).replace(" - ", " – ");
+                      const subUnit = subRef?.unit || test.unit || "";
                       rows.push({ label: subLabel, result: val, referenceRange: subRangeStr, unit: subUnit, indent: true });
                     }
                   } else {
@@ -347,19 +279,19 @@ export const LabReportDocument = forwardRef<HTMLDivElement, LabReportDocumentPro
                             </tr>
                           );
                         }
-                        const abnormal = row.result && row.referenceRange
-                          ? getAbnormalStatus(row.result, row.referenceRange)
-                          : null;
-                        const isHigh = abnormal === "high";
-                        const isLow  = abnormal === "low";
-                        const resultColor = isHigh ? "#dc2626" : isLow ? "#2563eb" : "inherit";
-                        const arrow = isHigh ? " ↑" : isLow ? " ↓" : "";
+                        // ↑ high, ↑↑ alert value high, ↓ low, ↓↓ alert value low (see LEGEND)
+                        const abnormal = row.result ? classifyResult(row.result, row.label, row.referenceRange) : "normal";
+                        const isHigh = abnormal === "high" || abnormal === "alert-high";
+                        const isLow  = abnormal === "low" || abnormal === "alert-low";
+                        const isAlertValue = abnormal === "alert-high" || abnormal === "alert-low";
+                        const resultColor = abnormal === "alert-high" ? "#991b1b" : abnormal === "alert-low" ? "#1e3a8a" : isHigh ? "#dc2626" : isLow ? "#2563eb" : "inherit";
+                        const arrow = ABNORMAL_ARROW[abnormal] ? ` ${ABNORMAL_ARROW[abnormal]}` : "";
                         return (
                           <tr key={`row-${ri}`} style={{ borderBottom: "1px solid #e8e8e8" }}>
                             <td style={{ paddingLeft: row.indent ? "20px" : "10px", paddingTop: "4px", paddingBottom: "4px" }}>
                               {row.label}
                             </td>
-                            <td style={{ textAlign: "center", paddingTop: "4px", paddingBottom: "4px", fontWeight: (isHigh || isLow) ? "700" : "normal", color: resultColor }}>
+                            <td style={{ textAlign: "center", paddingTop: "4px", paddingBottom: "4px", fontWeight: isAlertValue ? "900" : (isHigh || isLow) ? "700" : "normal", color: resultColor }}>
                               {row.result}{arrow}
                             </td>
                             <td style={{ textAlign: "center", paddingTop: "4px", paddingBottom: "4px", color: "#333" }}>
