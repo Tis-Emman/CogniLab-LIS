@@ -1,4 +1,5 @@
 'use client';
+import { patientFullName } from "@/lib/names";
 
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
@@ -390,7 +391,7 @@ export default function Dashboard() {
             <tbody>
               {recentPatients.map((patient) => (
                 <tr key={patient.id} className="border-b border-gray-100 hover:bg-gray-50">
-                  <td className="py-4 px-4 font-medium text-gray-800">{patient.first_name} {patient.last_name}</td>
+                  <td className="py-4 px-4 font-medium text-gray-800">{patientFullName(patient)}</td>
                   <td className="py-4 px-4 text-gray-600">{patient.section || '-'}</td>
                   <td className="py-4 px-4 text-gray-600">-</td>
                   <td className="py-4 px-4 text-gray-600">{patient.date_registered ? new Date(patient.date_registered).toLocaleDateString() : '-'}</td>

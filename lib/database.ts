@@ -1,3 +1,4 @@
+import { patientFullName } from './names';
 import { supabase } from './supabaseClient';
 import { MOCK_USERS, MOCK_PATIENTS, MOCK_TEST_RESULTS, MOCK_BILLING, MOCK_AUDIT_LOGS, TEST_PRICING, TEST_REFERENCE_RANGES } from './mockData';
 import { toPHDate } from './dates';
@@ -293,9 +294,9 @@ export const addPatient = async (patient: any, currentUser?: any) => {
       user_name: currentUser?.full_name || 'Unknown User',
       encryption_key: currentUser?.encryption_key || '',
       action: 'edit',
-      resource: `${patient.patient_id_no} - ${patient.first_name} ${patient.last_name}`,
+      resource: `${patient.patient_id_no} - ${patientFullName(patient)}`,
       resource_type: 'Patient',
-      description: `Created new patient record: ${patient.first_name} ${patient.last_name} (Patient ID: ${patient.patient_id_no})`,
+      description: `Created new patient record: ${patientFullName(patient)} (Patient ID: ${patient.patient_id_no})`,
     });
     return newPatient;
   }
@@ -304,14 +305,16 @@ export const addPatient = async (patient: any, currentUser?: any) => {
   if (patient.first_name && patient.last_name && patient.birthdate) {
     const { data: same } = await supabase
       .from('patients')
-      .select('patient_id_no, first_name, last_name, birthdate')
+      .select('patient_id_no, first_name, middle_name, last_name, birthdate')
       .ilike('first_name', String(patient.first_name).trim())
       .ilike('last_name', String(patient.last_name).trim())
-      .eq('birthdate', patient.birthdate)
-      .limit(1);
-    if (same && same.length > 0) {
+      .eq('birthdate', patient.birthdate);
+    // Two different middle names mean two different people
+    const mid = (v?: string | null) => (v ?? '').trim().toLowerCase();
+    const dup = (same || []).find((x: any) => !mid(x.middle_name) || !mid(patient.middle_name) || mid(x.middle_name) === mid(patient.middle_name));
+    if (dup) {
       throw new Error(
-        `${same[0].first_name} ${same[0].last_name} (born ${same[0].birthdate}) is already registered as patient ${same[0].patient_id_no}. Use the existing record instead.`,
+        `${patientFullName(dup)} (born ${dup.birthdate}) is already registered as patient ${dup.patient_id_no}. Use the existing record instead.`,
       );
     }
   }
@@ -332,9 +335,9 @@ export const addPatient = async (patient: any, currentUser?: any) => {
       user_name: currentUser?.full_name || 'Unknown User',
       encryption_key: currentUser?.encryption_key || '',
       action: 'edit',
-      resource: `${patient.patient_id_no} - ${patient.first_name} ${patient.last_name}`,
+      resource: `${patient.patient_id_no} - ${patientFullName(patient)}`,
       resource_type: 'Patient',
-      description: `Created new patient record: ${patient.first_name} ${patient.last_name} (Patient ID: ${patient.patient_id_no})`,
+      description: `Created new patient record: ${patientFullName(patient)} (Patient ID: ${patient.patient_id_no})`,
     });
   }
 
@@ -351,9 +354,9 @@ export const updatePatient = async (id: string, patient: any, currentUser?: any)
         user_name: currentUser?.full_name || 'Unknown User',
         encryption_key: currentUser?.encryption_key || '',
         action: 'edit',
-        resource: `${MOCK_PATIENTS[index].patient_id_no} - ${MOCK_PATIENTS[index].first_name} ${MOCK_PATIENTS[index].last_name}`,
+        resource: `${MOCK_PATIENTS[index].patient_id_no} - ${patientFullName(MOCK_PATIENTS[index])}`,
         resource_type: 'Patient',
-        description: `Updated patient demographics: ${MOCK_PATIENTS[index].first_name} ${MOCK_PATIENTS[index].last_name} (Patient ID: ${MOCK_PATIENTS[index].patient_id_no})`,
+        description: `Updated patient demographics: ${patientFullName(MOCK_PATIENTS[index])} (Patient ID: ${MOCK_PATIENTS[index].patient_id_no})`,
       });
       return MOCK_PATIENTS[index];
     }
@@ -377,9 +380,9 @@ export const updatePatient = async (id: string, patient: any, currentUser?: any)
       user_name: currentUser?.full_name || 'Unknown User',
       encryption_key: currentUser?.encryption_key || '',
       action: 'edit',
-      resource: `${data[0].patient_id_no} - ${data[0].first_name} ${data[0].last_name}`,
+      resource: `${data[0].patient_id_no} - ${patientFullName(data[0])}`,
       resource_type: 'Patient',
-      description: `Updated patient demographics: ${data[0].first_name} ${data[0].last_name} (Patient ID: ${data[0].patient_id_no})`,
+      description: `Updated patient demographics: ${patientFullName(data[0])} (Patient ID: ${data[0].patient_id_no})`,
     });
   }
   
@@ -397,9 +400,9 @@ export const deletePatient = async (id: string, currentUser?: any) => {
         user_name: currentUser?.full_name || 'Unknown User',
         encryption_key: currentUser?.encryption_key || '',
         action: 'delete',
-        resource: `${deletedPatient.patient_id_no} - ${deletedPatient.first_name} ${deletedPatient.last_name}`,
+        resource: `${deletedPatient.patient_id_no} - ${patientFullName(deletedPatient)}`,
         resource_type: 'Patient',
-        description: `Deleted patient record: ${deletedPatient.first_name} ${deletedPatient.last_name} (Patient ID: ${deletedPatient.patient_id_no})`,
+        description: `Deleted patient record: ${patientFullName(deletedPatient)} (Patient ID: ${deletedPatient.patient_id_no})`,
       });
       return true;
     }
@@ -447,9 +450,9 @@ export const deletePatient = async (id: string, currentUser?: any) => {
       user_name: currentUser?.full_name || 'Unknown User',
       encryption_key: currentUser?.encryption_key || '',
       action: 'delete',
-      resource: `${patientData.patient_id_no} - ${patientData.first_name} ${patientData.last_name}`,
+      resource: `${patientData.patient_id_no} - ${patientFullName(patientData)}`,
       resource_type: 'Patient',
-      description: `Deleted patient record: ${patientData.first_name} ${patientData.last_name} (Patient ID: ${patientData.patient_id_no})`,
+      description: `Deleted patient record: ${patientFullName(patientData)} (Patient ID: ${patientData.patient_id_no})`,
     });
   }
   

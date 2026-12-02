@@ -1,4 +1,5 @@
 "use client";
+import { nameMatchesPatient } from "@/lib/database";
 import SortSelect from "@/components/SortSelect";
 import { sortRecords, useSortPreference } from "@/lib/sorting";
 
@@ -423,7 +424,7 @@ function TestResultForm({
     const altName = (p.full_name ?? "").trim().toLowerCase();
     const target = specimen.patient_name.trim().toLowerCase();
     const byId = !!(specimen.patient_id && p.id === specimen.patient_id);
-    const byName = fullName === target || altName === target;
+    const byName = fullName === target || altName === target || nameMatchesPatient(specimen.patient_name, p);
     if (byId || byName) {
       console.debug("[SpecimenTracking] Patient MATCHED:", { byId, byName, patient: JSON.stringify(p) });
     }
@@ -1487,7 +1488,7 @@ export default function SpecimenTrackingPage() {
           patientSex={(() => {
             const p = patients.find((pt) =>
               (testResultPopup.patient_id && pt.id === testResultPopup.patient_id) ||
-              `${pt.first_name ?? ""} ${pt.last_name ?? ""}`.trim().toLowerCase() === testResultPopup.patient_name.trim().toLowerCase()
+              nameMatchesPatient(testResultPopup.patient_name, pt)
             );
             return p?.sex === "Male" || p?.sex === "Female" ? p.sex : null;
           })()}

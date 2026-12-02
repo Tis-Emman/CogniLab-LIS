@@ -1,4 +1,5 @@
 "use client";
+import { patientFullName } from "@/lib/names";
 import SortSelect from "@/components/SortSelect";
 import { sortRecords, useSortPreference } from "@/lib/sorting";
 
@@ -436,7 +437,7 @@ export default function PatientsPage() {
     }
     const payload = {
       patient_id: trPatient.id,
-      patient_name: `${trPatient.first_name} ${trPatient.last_name}`.trim(),
+      patient_name: patientFullName(trPatient),
       requesting_physician: trPhysician.trim(),
       ...(trDoctorId ? { doctor_id: trDoctorId } : {}),
       requested_tests: trTests,
@@ -1108,7 +1109,7 @@ export default function PatientsPage() {
               </tr>
             </thead>
             <tbody>
-              {sortRecords(patients, patientSort, (p: any) => `${p.first_name} ${p.last_name}`, (p: any) => p.created_at || p.date_registered)
+              {sortRecords(patients, patientSort, (p: any) => patientFullName(p), (p: any) => p.created_at || p.date_registered)
                 .filter((patient) => {
                   if (!searchTerm) return true;
                   const search = searchTerm.toLowerCase();
@@ -1116,6 +1117,7 @@ export default function PatientsPage() {
                     patient.patient_id_no?.toLowerCase().includes(search) ||
                     patient.first_name?.toLowerCase().includes(search) ||
                     patient.last_name?.toLowerCase().includes(search) ||
+                    patientFullName(patient).toLowerCase().includes(search) ||
                     `${patient.first_name} ${patient.last_name}`
                       .toLowerCase()
                       .includes(search) ||
@@ -1133,7 +1135,7 @@ export default function PatientsPage() {
                       {patient.patient_id_no}
                     </td>
                     <td className="py-4 px-8 font-medium text-gray-800">
-                      {patient.first_name} {patient.last_name}
+                      {patientFullName(patient)}
                     </td>
                     <td className="py-4 px-8 text-gray-600">{patient.age}</td>
                     <td className="py-4 px-8 text-gray-600">{patient.sex}</td>
@@ -1582,7 +1584,7 @@ export default function PatientsPage() {
                 <p className="text-gray-700 text-sm">
                   Are you sure you want to delete{" "}
                   <span className="font-bold text-red-700">
-                    {patientToDelete.first_name} {patientToDelete.last_name}
+                    {patientFullName(patientToDelete)}
                   </span>
                   ?
                 </p>
@@ -1636,7 +1638,7 @@ export default function PatientsPage() {
                 <Pencil className="w-6 h-6" />
                 <div>
                   <h3 className="text-xl font-bold">Edit Patient Demographics</h3>
-                  <p className="text-xs text-amber-100 mt-0.5">{patientToEdit.patient_id_no} — {patientToEdit.first_name} {patientToEdit.last_name}</p>
+                  <p className="text-xs text-amber-100 mt-0.5">{patientToEdit.patient_id_no} — {patientFullName(patientToEdit)}</p>
                 </div>
               </div>
               <button onClick={() => { setShowEditModal(false); setPatientToEdit(null); setEditSuccess(false); }} className="hover:bg-white/20 p-2 rounded-lg transition">
@@ -1648,7 +1650,7 @@ export default function PatientsPage() {
               <div className="p-10 text-center">
                 <CheckCircle className="w-16 h-16 text-green-500 mx-auto mb-4" />
                 <h4 className="text-2xl font-bold text-gray-800 mb-2">Demographics Updated!</h4>
-                <p className="text-gray-500 mb-8">Changes for <span className="font-semibold text-gray-700">{editFormData.first_name} {editFormData.last_name}</span> have been saved.</p>
+                <p className="text-gray-500 mb-8">Changes for <span className="font-semibold text-gray-700">{patientFullName(editFormData)}</span> have been saved.</p>
                 <button onClick={() => { setShowEditModal(false); setPatientToEdit(null); setEditSuccess(false); }} className="px-6 py-3 bg-gradient-to-r from-amber-500 to-amber-700 text-white rounded-lg hover:shadow-lg transition font-semibold">
                   Done
                 </button>
@@ -1848,7 +1850,7 @@ export default function PatientsPage() {
                 <CheckCircle className="w-16 h-16 text-green-500 mx-auto mb-4" />
                 <h4 className="text-2xl font-bold text-gray-800 mb-2">Test Request Created!</h4>
                 <p className="text-gray-500 mb-2">
-                  Test request for <span className="font-semibold text-gray-700">{trPatient.first_name} {trPatient.last_name}</span> has been saved.
+                  Test request for <span className="font-semibold text-gray-700">{patientFullName(trPatient)}</span> has been saved.
                 </p>
                 <p className="text-sm text-gray-400 mb-8">{trTests.length} test{trTests.length !== 1 ? "s" : ""} requested</p>
                 <div className="flex gap-3 justify-center">

@@ -1,4 +1,5 @@
 "use client";
+import { patientFullName } from "@/lib/names";
 
 import React, { useState, useRef, useEffect } from "react";
 import { Eye, Printer, FlaskConical, CheckSquare, Square, Save, FileDown, AlertTriangle, Check, CheckCircle2, Circle, ClipboardList, Clock, Info, Lock, X, XCircle } from "lucide-react";
@@ -365,7 +366,7 @@ export default function PrintReportPage() {
       || (wantedName && patients.find((x) => nameMatchesPatient(wantedName, x)));
     if (p) {
       setSelectedPatientId(p.id);
-      setPatientSearch(`${p.first_name} ${p.last_name}`);
+      setPatientSearch(patientFullName(p));
       setShowPatientDropdown(false);
     }
   }, [patients]);
@@ -784,6 +785,7 @@ export default function PrintReportPage() {
                     {(() => {
                       const searchLower = patientSearch.toLowerCase();
                       const matched = patients.filter((p) =>
+                        patientFullName(p).toLowerCase().includes(searchLower) ||
                         `${p.first_name} ${p.last_name}`.toLowerCase().includes(searchLower) ||
                         p.patient_id_no?.toLowerCase().includes(searchLower)
                       );
@@ -796,13 +798,13 @@ export default function PrintReportPage() {
                               key={p.id}
                               onClick={() => {
                                 setSelectedPatientId(p.id);
-                                setPatientSearch(`${p.first_name} ${p.last_name}`);
+                                setPatientSearch(patientFullName(p));
                                 setShowPatientDropdown(false);
                               }}
                               className="px-4 py-2.5 hover:bg-[#F0F4F1] cursor-pointer border-b border-gray-50 last:border-0"
                             >
                               <div className="flex items-center justify-between">
-                                <span className="font-semibold text-gray-800 text-sm">{p.first_name} {p.last_name}</span>
+                                <span className="font-semibold text-gray-800 text-sm">{patientFullName(p)}</span>
                                 <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-green-100 text-green-700"><span className="inline-flex items-center gap-1"><Check className="w-3 h-3" />QC Passed</span></span>
                               </div>
                               <span className="text-gray-400 text-xs">{p.patient_id_no}</span>
@@ -820,7 +822,7 @@ export default function PrintReportPage() {
                                 return (
                                   <div key={p.id} className="px-4 py-2.5 bg-gray-50 cursor-not-allowed border-b border-gray-100 last:border-0 opacity-60">
                                     <div className="flex items-center justify-between">
-                                      <span className="font-semibold text-gray-500 text-sm">{p.first_name} {p.last_name}</span>
+                                      <span className="font-semibold text-gray-500 text-sm">{patientFullName(p)}</span>
                                       <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${status === "failed" ? "bg-red-100 text-red-600" : status === "pending" ? "bg-yellow-100 text-yellow-600" : "bg-gray-100 text-gray-500"}`}>
                                         {status === "failed" ? <span className="inline-flex items-center gap-1"><X className="w-3 h-3" />QC Failed</span> : status === "pending" ? <span className="inline-flex items-center gap-1"><Clock className="w-3 h-3" />QC Pending</span> : "No Results"}
                                       </span>

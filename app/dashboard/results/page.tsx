@@ -1,4 +1,6 @@
 "use client";
+import { nameMatchesPatient } from "@/lib/database";
+import { patientFullName } from "@/lib/names";
 import SortSelect from "@/components/SortSelect";
 import { sortRecords, useSortPreference } from "@/lib/sorting";
 
@@ -768,6 +770,11 @@ export default function TestResultsPage() {
     return () => { active = false; };
   }, [selectedRequestId, selectedPatientId]);
 
+  // The patient a result belongs to: by id when linked, else by name (with or without middle name)
+  const patientOf = (r: { patient_id?: string | null; patient_name?: string }) =>
+    (r.patient_id ? patients.find((p) => String(p.id) === String(r.patient_id)) : undefined)
+    ?? patients.find((p) => nameMatchesPatient(r.patient_name, p));
+
   // The bill a result belongs to: its own test request first (by id), then the
   // patient's bills by name. "Hemoglobin (Male)" belongs to the "Hemoglobin" bill,
   // and panels saved as parts (Lipid Profile -> Total Cholesterol, …) to the
@@ -780,7 +787,10 @@ export default function TestResultsPage() {
     const ofRequest = r.test_request_id
       ? billings.filter((b) => b.test_request_id && String(b.test_request_id) === String(r.test_request_id))
       : [];
-    const ofPatient = billings.filter((b) => b.patient_name === r.patient_name);
+    const pt = patientOf(r);
+    const ofPatient = billings.filter((b) =>
+      b.patient_id && r.patient_id ? String(b.patient_id) === String(r.patient_id)
+      : pt ? nameMatchesPatient(b.patient_name, pt) : b.patient_name === r.patient_name);
     for (const list of [ofRequest, ofPatient]) {
       const hit = list.filter(sameTest);
       if (hit.length) return pick(hit);
@@ -796,9 +806,18 @@ export default function TestResultsPage() {
     setLoading(false);
   };
 
-  const selectedPatient = patients.find(
-    (p) => `${p.first_name} ${p.last_name}` === patientName,
-  );
+  // The patient in the form: the edited result's patient (by id), else the one picked,
+  // else by name with or without the middle name.
+  const editingPatientId = editingId ? results.find((r) => r.id === editingId)?.patient_id : null;
+  const selectedPatient =
+    (editingPatientId ? patients.find((p) => String(p.id) === String(editingPatientId)) : undefined)
+    ?? (!editingId && selectedPatientId ? patients.find((p) => p.id === selectedPatientId) : undefined)
+    ?? patients.find((p) => nameMatchesPatient(patientName, p));
+  // True when a record (bill, result) belongs to the patient in the form
+  const isFormPatients = (rec: any) =>
+    selectedPatient
+      ? (rec.patient_id && selectedPatient.id ? String(rec.patient_id) === String(selectedPatient.id) : nameMatchesPatient(rec.patient_name, selectedPatient))
+      : rec.patient_name === patientName;
   const selectedPatientSex: "Male" | "Female" | null =
     selectedPatient?.sex === "Male" || selectedPatient?.sex === "Female"
       ? selectedPatient.sex
@@ -1779,6 +1798,7 @@ export default function TestResultsPage() {
                     {(() => {
                       const q = patientSearch.toLowerCase();
                       const matched = patients.filter((p) =>
+                        patientFullName(p).toLowerCase().includes(q) ||
                         `${p.first_name} ${p.last_name}`.toLowerCase().includes(q) ||
                         p.patient_id_no?.toLowerCase().includes(q)
                       );
@@ -1789,7 +1809,7 @@ export default function TestResultsPage() {
                         <div
                           key={p.id}
                           onClick={() => {
-                            const fullName = `${p.first_name} ${p.last_name}`;
+                            const fullName = patientFullName(p);
                             setPatientName(fullName);
                             setPatientSearch(fullName);
                             setShowPatientDropdown(false);
@@ -1800,7 +1820,7 @@ export default function TestResultsPage() {
                           }}
                           className="px-4 py-2.5 hover:bg-[#F0F4F1] cursor-pointer border-b border-gray-50 last:border-0"
                         >
-                          <p className="font-semibold text-gray-800 text-sm">{p.first_name} {p.last_name}</p>
+                          <p className="font-semibold text-gray-800 text-sm">{patientFullName(p)}</p>
                           <p className="text-xs text-gray-400">{p.patient_id_no}</p>
                         </div>
                       ));
@@ -1816,7 +1836,7 @@ export default function TestResultsPage() {
               {/* Unpaid billing warning */}
               {patientName && !editingId && (() => {
                 const hasUnpaid = billings.some(
-                  (b) => b.patient_name === patientName && (b.status || b.paymentStatus) !== "paid"
+                  (b) => isFormPatients(b) && (b.status || b.paymentStatus) !== "paid"
                 );
                 if (!hasUnpaid) return null;
                 return (
@@ -3080,7 +3100,7 @@ export default function TestResultsPage() {
                 // Only this test's bill matters (exact test name, else same section).
                 // Editing/correcting an already-encoded result is never blocked by payment.
                 const norm = (v?: string) => (v ?? "").trim().toLowerCase();
-                const mine = billings.filter((b) => b.patient_name === patientName);
+                const mine = billings.filter(isFormPatients);
                 const exact = mine.filter((b) => norm(b.test_name) === norm(selectedTest));
                 const relevant = exact.length ? exact : mine.filter((b) => norm(b.section) === norm(selectedSection));
                 const isUnpaid =

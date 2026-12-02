@@ -1,4 +1,5 @@
 "use client";
+import { patientFullName } from "@/lib/names";
 import SortSelect from "@/components/SortSelect";
 import { sortRecords, useSortPreference } from "@/lib/sorting";
 
@@ -74,11 +75,8 @@ interface TestRequest {
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
-const getPatientFullName = (p: Patient): string => {
-  if (p.full_name) return p.full_name;
-  const parts = [p.first_name, p.middle_name, p.last_name].filter(Boolean);
-  return parts.join(" ") || "Unknown";
-};
+const getPatientFullName = (p: Patient): string =>
+  patientFullName(p) || p.full_name || "Unknown";
 
 const toLocalDatetimeValue = (date: Date): string => {
   const pad = (n: number) => String(n).padStart(2, "0");
