@@ -1,5 +1,6 @@
 "use client";
 import { patientFullName } from "@/lib/names";
+import { defaultRange } from "@/lib/rangeText";
 
 import React, { useState, useRef, useEffect } from "react";
 import { Eye, Printer, FlaskConical, CheckSquare, Square, Save, FileDown, AlertTriangle, Check, CheckCircle2, Circle, ClipboardList, Clock, Info, Lock, X, XCircle } from "lucide-react";
@@ -541,8 +542,9 @@ export default function PrintReportPage() {
             section: r.section || "GENERAL",
             name: r.test_name,
             result: r.result_value,
-            referenceRange: r.reference_range,
-            unit: r.unit,
+            // Older results saved without a range still get it (and the ↑ / ↓ flag)
+            referenceRange: r.reference_range || defaultRange(r.section, r.test_name)?.range || "",
+            unit: r.unit || defaultRange(r.section, r.test_name)?.unit || "",
           }))
         : [{ section: "GENERAL", name: "No test results selected", result: "-", referenceRange: "-", unit: "-" }],
       billingStatus: allTestsPaid ? "paid" : "unpaid",

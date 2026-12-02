@@ -38,6 +38,7 @@ import {
   getTestPrice,
 } from "@/lib/database";
 import { TEST_REFERENCE_RANGES } from "@/lib/mockData";
+import { defaultRange } from "@/lib/rangeText";
 import { useAuth } from "@/lib/authContext";
 import { isSeniorMedtech } from "@/lib/roles";
 import { supabase } from "@/lib/supabaseClient";
@@ -952,7 +953,8 @@ export default function TestResultsPage() {
     "Renal Function Test", "Routine Fecalysis (FA)", "Routine Urinalysis (UA)",
   ];
   const isManualTest =
-    !!selectedTest && !SPECIAL_FORMS.includes(selectedTest) && !currentTests.some((t) => t.name === selectedTest);
+    !!selectedTest && !SPECIAL_FORMS.includes(selectedTest) && !currentTests.some((t) => t.name === selectedTest) &&
+    !defaultRange(selectedSection, selectedTest); // known tests (e.g. FBS from the request) use the built-in range
 
   // ── Validation ────────────────────────────────────────────────────────────
   const validateForm = () => {
@@ -1391,8 +1393,10 @@ export default function TestResultsPage() {
           section: selectedSection,
           test_name: selectedTest,
           result_value: resultValue,
-          reference_range: testDetails?.referenceRange ?? manualRange.trim(),
-          unit: testDetails?.unit ?? manualUnit.trim(),
+          // Tests picked from the request (e.g. FBS) may not be in this section's
+          // list: fall back to the built-in range so the report can flag them
+          reference_range: testDetails?.referenceRange ?? (manualRange.trim() || defaultRange(selectedSection, selectedTest)?.range || ""),
+          unit: testDetails?.unit ?? (manualUnit.trim() || defaultRange(selectedSection, selectedTest)?.unit || ""),
         };
         editingId
           ? await updateTestResult(editingId, payload, user, { note: correctionNote })

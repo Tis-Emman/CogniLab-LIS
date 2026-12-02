@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import { supabase } from '@/lib/supabaseClient';
 import { useAuth } from '@/lib/authContext';
+import { defaultRange } from '@/lib/rangeText';
 import { logActivity, getAbnormalStatus } from '@/lib/database';
 import { Doctor, fetchDoctorByUser, areaLabel } from '@/lib/doctors';
 import {
@@ -219,8 +220,8 @@ export default function DoctorDashboardPage() {
         section: x.section || 'GENERAL',
         name: x.test_name,
         result: x.result_value,
-        referenceRange: x.reference_range,
-        unit: x.unit,
+        referenceRange: x.reference_range || defaultRange(x.section, x.test_name)?.range || '',
+        unit: x.unit || defaultRange(x.section, x.test_name)?.unit || '',
       })),
       billingStatus: 'paid', // only paid results can be released
       dateReleased: lastRelease ? formatReportDateTime(new Date(lastRelease)) : '',
