@@ -13,7 +13,6 @@ interface AuditLog {
   resource: string;
   resource_type: string;
   created_at: string;
-  ip_address: string;
   description: string;
 }
 
@@ -199,7 +198,6 @@ export default function AuditLogPage() {
                 <th className="text-left py-4 px-8 font-semibold text-gray-700">Action</th>
                 <th className="text-left py-4 px-8 font-semibold text-gray-700">Resource</th>
                 <th className="text-left py-4 px-8 font-semibold text-gray-700">Audit ID</th>
-                <th className="text-left py-4 px-8 font-semibold text-gray-700">IP Address</th>
                 <th className="text-left py-4 px-8 font-semibold text-gray-700">Description</th>
               </tr>
             </thead>
@@ -229,13 +227,12 @@ export default function AuditLogPage() {
                         <code className="bg-gray-100 px-2 py-1 rounded text-xs">{log.encryption_key}</code>
                       </div>
                     </td>
-                    <td className="py-4 px-8 text-gray-600 text-sm font-mono">{log.ip_address}</td>
                     <td className="py-4 px-8 text-gray-600 text-sm max-w-xs">{log.description}</td>
                   </tr>
                 ))
               ) : (
                 <tr>
-                  <td colSpan={7} className="py-8 px-8 text-center text-gray-500">
+                  <td colSpan={6} className="py-8 px-8 text-center text-gray-500">
                     No activities found matching your search criteria
                   </td>
                 </tr>
@@ -258,7 +255,7 @@ export default function AuditLogPage() {
           <div>
             <h4 className="font-semibold mb-2">System Enforcement</h4>
             <p className="text-[#CBDED3]">
-              All access is logged automatically. The system tracks: logins, logouts, views, edits, deletions, and downloads with timestamp and IP address.
+              All access is logged automatically. The system tracks: logins, logouts, views, edits, deletions, and downloads with timestamp and Audit ID.
             </p>
           </div>
         </div>

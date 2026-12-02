@@ -19,7 +19,6 @@ interface AuditLog {
   user_name: string;
   action: string;
   created_at: string;
-  ip_address?: string;
   description?: string;
   resource_type?: string;
   encryption_key?: string;
@@ -132,8 +131,7 @@ export default function AccessHistoryPage() {
         <td class="mono">${esc(log.encryption_key) || "&mdash;"}</td>
         <td><span class="act act-${esc(log.action)}">${esc(cap(log.action || ""))}</span></td>
         <td>${esc(log.resource_type) || "&mdash;"}</td>
-        <td>${esc(log.description) || "&mdash;"}</td>
-        <td class="mono">${esc(log.ip_address) || "&mdash;"}</td></tr>`)
+        <td>${esc(log.description) || "&mdash;"}</td></tr>`)
       .join("");
     const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Manila" });
     win.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Audit Log - ${esc(today)}</title>
@@ -162,7 +160,7 @@ export default function AccessHistoryPage() {
   <div class="box">Users<b>${new Set(filteredLogs.map((l) => l.user_name)).size}</b></div>
   <div class="box">Logins<b>${filteredLogs.filter((l) => l.action === "login").length}</b></div>
 </div>
-<table><thead><tr><th>Timestamp</th><th>User</th><th>Audit ID</th><th>Action</th><th>Resource</th><th>Description</th><th>IP Address</th></tr></thead>
+<table><thead><tr><th>Timestamp</th><th>User</th><th>Audit ID</th><th>Action</th><th>Resource</th><th>Description</th></tr></thead>
 <tbody>${body}</tbody></table>
 <div class="foot">CogniLab LIS &middot; Confidential: for authorized audit use only.</div>
 </body></html>`);
@@ -348,9 +346,6 @@ export default function AccessHistoryPage() {
                   <th className="text-left py-4 px-8 font-semibold text-gray-700">
                     Timestamp
                   </th>
-                  <th className="text-left py-4 px-8 font-semibold text-gray-700">
-                    IP Address
-                  </th>
                 </tr>
               </thead>
               <tbody>
@@ -389,9 +384,6 @@ export default function AccessHistoryPage() {
                     <td className="py-4 px-8 font-mono text-sm text-gray-600">
                       {formatTimestamp(log.created_at) || "—"}
                     </td>
-                    <td className="py-4 px-8 font-mono text-sm text-gray-600">
-                      {log.ip_address || "—"}
-                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -415,7 +407,6 @@ export default function AccessHistoryPage() {
           <li>
             All system activities are logged automatically for audit purposes
           </li>
-          <li>IP addresses are recorded to track user access patterns</li>
           <li>
             Action types include login, logout, view, edit, and delete
             operations
