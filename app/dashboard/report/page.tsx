@@ -543,8 +543,8 @@ export default function PrintReportPage() {
             name: r.test_name,
             result: r.result_value,
             // Older results saved without a range still get it (and the ↑ / ↓ flag)
-            referenceRange: r.reference_range || defaultRange(r.section, r.test_name)?.range || "",
-            unit: r.unit || defaultRange(r.section, r.test_name)?.unit || "",
+            referenceRange: r.reference_range?.trim() || defaultRange(r.section, r.test_name)?.range || "",
+            unit: r.unit?.trim() || defaultRange(r.section, r.test_name)?.unit || "",
           }))
         : [{ section: "GENERAL", name: "No test results selected", result: "-", referenceRange: "-", unit: "-" }],
       billingStatus: allTestsPaid ? "paid" : "unpaid",

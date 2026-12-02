@@ -220,8 +220,8 @@ export default function DoctorDashboardPage() {
         section: x.section || 'GENERAL',
         name: x.test_name,
         result: x.result_value,
-        referenceRange: x.reference_range || defaultRange(x.section, x.test_name)?.range || '',
-        unit: x.unit || defaultRange(x.section, x.test_name)?.unit || '',
+        referenceRange: x.reference_range?.trim() || defaultRange(x.section, x.test_name)?.range || '',
+        unit: x.unit?.trim() || defaultRange(x.section, x.test_name)?.unit || '',
       })),
       billingStatus: 'paid', // only paid results can be released
       dateReleased: lastRelease ? formatReportDateTime(new Date(lastRelease)) : '',
