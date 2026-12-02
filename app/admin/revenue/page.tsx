@@ -83,7 +83,8 @@ export default function AdminRevenuePage() {
   useEffect(() => {
     (async () => {
       const data = await fetchBilling();
-      setBills(((data as Bill[]) || []).map(b => ({ ...b, amount: Number(b.amount) || 0 })));
+      // Collected amount: the bill less its Senior / PWD discount (migration 023)
+      setBills(((data as Bill[]) || []).map(b => ({ ...b, amount: (Number(b.amount) || 0) - (b.status === 'paid' ? Number((b as any).discount_amount) || 0 : 0) })));
       setLoading(false);
       if (user) {
         await logActivity({

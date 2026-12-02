@@ -3,12 +3,14 @@ import SortSelect from "@/components/SortSelect";
 import { sortRecords, useSortPreference } from "@/lib/sorting";
 
 import { useState, useEffect } from 'react';
-import { CheckCircle, Clock, TrendingUp, AlertCircle, Download, FileText, Banknote, Trash2, Undo2, Receipt, X, XCircle, Lock } from 'lucide-react';
+import { CheckCircle, Clock, TrendingUp, AlertCircle, Download, FileText, Banknote, Trash2, Undo2, Receipt, X, XCircle, Lock, Printer, Ban } from 'lucide-react';
 import { fetchBilling, updateBillingStatus, deleteBilling, logActivity } from '@/lib/database';
 import { useAuth } from '@/lib/authContext';
 import { supabase } from '@/lib/supabaseClient';
 import { useBusy } from '@/components/BusyProvider';
 import { LAB_NAME } from '@/config/constants';
+import ReceivePaymentDialog, { PaymentDone, PaymentInput, patientKeyOf } from '@/components/ReceivePaymentDialog';
+import { Receipt as ReceiptRecord, fetchReceipts, printReceipt, recordPayment, voidReceipt, DISCOUNT_LABEL } from '@/lib/receipts';
 
 interface BillingRecord {
   id: string;
@@ -28,7 +30,16 @@ interface BillingRecord {
   description?: string;
   section?: string;
   created_at?: string;
+  patient_id?: string | null;
+  test_request_id?: string | null;
+  /** Receipt this bill was paid under (migration 023) */
+  receipt_id?: string | null;
+  /** This bill's share of a Senior / PWD discount */
+  discount_amount?: number | null;
 }
+
+/** What was actually collected for a bill (amount less its discount). */
+const netOf = (b: BillingRecord) => (Number(b.amount) || 0) - (Number(b.discount_amount) || 0);
 
 export default function BillingPage() {
   const { user } = useAuth();
@@ -40,9 +51,13 @@ export default function BillingPage() {
   const [paymentFilter, setPaymentFilter] = useState<string>('all');
   const [billingError, setBillingError] = useState<string | null>(null);
   // "Mark Paid" dialog: records the official receipt (OR) number
-  const [payTarget, setPayTarget] = useState<BillingRecord | null>(null);
-  const [orNumber, setOrNumber] = useState('');
-  const [paying, setPaying] = useState(false);
+  // Receive Payment dialog (one receipt for several bills, migration 023)
+  const [payDialog, setPayDialog] = useState<{ patientKey: string | null; requestId: string | null } | null>(null);
+  const [payBusy, setPayBusy] = useState(false);
+  const [payError, setPayError] = useState<string | null>(null);
+  const [payDone, setPayDone] = useState<PaymentDone | null>(null);
+  const [receipts, setReceipts] = useState<ReceiptRecord[]>([]);
+  const [receiptsAvailable, setReceiptsAvailable] = useState(true);
   const [toast, setToast] = useState<string | null>(null);
   useEffect(() => {
     if (!toast) return;
@@ -85,7 +100,7 @@ export default function BillingPage() {
       patient: b.patient_name || b.patientName || '',
       test: b.test_name || b.testName || '',
       section: b.section || '',
-      amount: Number(b.amount) || 0,
+      amount: paid ? netOf(b) : Number(b.amount) || 0,
       status: paid ? 'Paid' : 'Unpaid',
       or: paid ? (b.or_number || b.orNumber || '') : '',
       datePaid: paid ? phDateTime(b.date_paid || b.datePaid) : '',
@@ -191,17 +206,99 @@ export default function BillingPage() {
     logExport('Generated a report', rows.length);
   };
 
-  // Records the payment from the dialog, then confirms it with a toast
-  const confirmPayment = async () => {
-    if (!payTarget || paying) return;
-    setPaying(true);
-    const target = payTarget;
-    const ok = await handlePaymentStatusChange(target.id as string, 'paid', orNumber);
-    setPaying(false);
-    setPayTarget(null);
-    if (ok) {
-      setToast(`Payment recorded · ${target.test_name || target.testName}${orNumber.trim() ? ` · OR #${orNumber.trim()}` : ''}`);
+  const openPayment = (billing?: BillingRecord) => {
+    setPayError(null);
+    setPayDone(null);
+    setPayDialog(billing
+      ? { patientKey: patientKeyOf({ patient_id: billing.patient_id, patient_name: billing.patient_name || billing.patientName }), requestId: billing.test_request_id ? String(billing.test_request_id) : null }
+      : { patientKey: null, requestId: null });
+  };
+
+  // One payment -> one receipt (OR no.) for all the ticked bills
+  const submitPayment = async (input: PaymentInput) => {
+    setPayBusy(true);
+    setPayError(null);
+    const chosen = billings.filter((b) => input.billingIds.includes(String(b.id)));
+    const res = await runBusy('Recording payment…', () => recordPayment(input));
+    if (res.missingMigration) {
+      // Database migration 023 not run yet: pay each bill the old way, same OR no.
+      setReceiptsAvailable(false);
+      if (input.discountType !== 'none') {
+        setPayError('Discounts need database migration 023. Run it in Supabase first.');
+        setPayBusy(false);
+        return;
+      }
+      for (const b of chosen) {
+        const ok = await handlePaymentStatusChange(String(b.id), 'paid', input.orNumber);
+        if (!ok) { setPayBusy(false); setPayDialog(null); return; }
+      }
+      const total = chosen.reduce((s, b) => s + (Number(b.amount) || 0), 0);
+      setPayDone({ orNumber: input.orNumber, total, change: input.amountReceived - total });
+      setPayBusy(false);
+      return;
     }
+    if (res.error) {
+      setPayError(res.error);
+      setPayBusy(false);
+      return;
+    }
+    await logActivity({
+      user_id: user?.id,
+      user_name: user?.full_name || 'Unknown User',
+      encryption_key: user?.encryption_key || '',
+      action: 'edit',
+      resource: `OR #${input.orNumber} - ${chosen[0]?.patient_name || ''}`,
+      resource_type: 'Billing',
+      description:
+        `Received payment OR #${input.orNumber} for ${chosen.length} test(s): ${chosen.map((b) => b.test_name).join(', ')}. ` +
+        `Total ₱${(res.total ?? 0).toFixed(2)}` +
+        (input.discountType !== 'none' ? ` after ${DISCOUNT_LABEL[input.discountType]} (ID ${input.discountIdNo})` : ''),
+    }).catch(() => {});
+    await loadBilling();
+    setPayDone({ orNumber: input.orNumber, total: res.total ?? 0, change: res.change ?? 0, receiptId: res.receiptId });
+    setPayBusy(false);
+  };
+
+  const receiptItems = (receiptId: string) => billings.filter((b) => String(b.receipt_id) === String(receiptId));
+  const handlePrintReceipt = (receiptId: string) => {
+    const r = receipts.find((x) => String(x.id) === String(receiptId));
+    if (!r) { setBillingError('Receipt not found. Refresh the page and try again.'); return; }
+    const items = receiptItems(receiptId).map((b) => ({ test_name: b.test_name || b.testName, section: b.section, amount: Number(b.amount) || 0 }));
+    if (!printReceipt(r, items)) setBillingError('The receipt window was blocked. Allow pop-ups for this site and try again.');
+  };
+  // A receipt can be voided only while no lab work started on any of its tests
+  const receiptLock = (receiptId: string) =>
+    receiptItems(receiptId).map((b) => undoLocks[String(b.id)]).find(Boolean) || null;
+
+  const handleVoidReceipt = async (receiptId: string) => {
+    const r = receipts.find((x) => String(x.id) === String(receiptId));
+    const items = receiptItems(receiptId);
+    const reason = window.prompt(
+      `Void OR #${r?.or_number ?? ''}?\n\nThis reverses the payment for ${items.length} test(s): ` +
+      `${items.map((b) => b.test_name).join(', ')}. Only do this for a payment entered by mistake. ` +
+      `The receipt stays on record as VOIDED.\n\nReason:`,
+    );
+    if (reason === null) return;
+    if (!reason.trim()) { setBillingError('A reason is required to void a receipt.'); return; }
+    await runBusy('Voiding receipt…', async () => {
+      const res = await voidReceipt(receiptId, reason.trim());
+      if (res.error) {
+        setBillingError(res.error);
+      } else {
+        setBillingError(null);
+        await logActivity({
+          user_id: user?.id,
+          user_name: user?.full_name || 'Unknown User',
+          encryption_key: user?.encryption_key || '',
+          action: 'edit',
+          resource: `OR #${r?.or_number ?? ''}`,
+          resource_type: 'Billing',
+          description: `Voided receipt OR #${r?.or_number ?? ''} (${items.length} test(s)). Reason: ${reason.trim()}`,
+        }).catch(() => {});
+        setToast(`OR #${r?.or_number ?? ''} voided`);
+      }
+      await loadBilling();
+    });
   };
 
   // Inject animation keyframes
@@ -283,8 +380,10 @@ export default function BillingPage() {
 
   const loadBilling = async () => {
     setLoading(true);
-    const data = await fetchBilling();
+    const [data, rec] = await Promise.all([fetchBilling(), fetchReceipts()]);
     setBillings(data);
+    setReceipts(rec.receipts);
+    setReceiptsAvailable(rec.available);
     setLoading(false);
     loadUndoLocks(data).catch((e) => console.warn('[billing] undo check skipped:', e));
   };
@@ -378,7 +477,7 @@ export default function BillingPage() {
 
   const totalRevenue = billings
     .filter((b) => (b.status || b.paymentStatus) === 'paid')
-    .reduce((sum, b) => sum + b.amount, 0);
+    .reduce((sum, b) => sum + netOf(b), 0);
 
   const totalUnpaid = billings
     .filter((b) => (b.status || b.paymentStatus) === 'unpaid')
@@ -497,6 +596,14 @@ export default function BillingPage() {
               </select>
               <div className="flex gap-2">
                 <button
+                  onClick={() => openPayment()}
+                  title="Receive one payment (one OR no.) for any of a patient's unpaid tests"
+                  className="px-4 py-2 text-sm font-semibold text-white bg-gradient-to-r from-[#3B6255] to-green-800 hover:shadow-md rounded-lg transition flex items-center gap-2"
+                >
+                  <Banknote className="w-4 h-4" />
+                  Receive Payment
+                </button>
+                <button
                   onClick={exportCsv}
                   disabled={visibleBillings.length === 0}
                   title="Download the records shown below as a CSV file (opens in Excel)"
@@ -569,6 +676,9 @@ export default function BillingPage() {
                         <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-semibold bg-green-100 text-green-800">
                           <CheckCircle className="w-3.5 h-3.5" /> Paid
                         </span>
+                        {Number(billing.discount_amount) > 0 && (
+                          <p className="text-xs text-green-700 mt-1">Paid {peso(netOf(billing))} (less {peso(Number(billing.discount_amount))})</p>
+                        )}
                         <p className="text-xs text-gray-500 mt-1">
                           {billing.or_number ? `OR #${billing.or_number}` : 'No OR no.'}
                           {billing.date_paid ? ` · ${new Date(billing.date_paid).toLocaleDateString('en-PH', { month: 'short', day: 'numeric' })}` : ''}
@@ -585,9 +695,9 @@ export default function BillingPage() {
                     {!isPaid ? (
                       <div className="flex items-center gap-2">
                         <button
-                          onClick={() => { setOrNumber(''); setPayTarget(billing); }}
+                          onClick={() => openPayment(billing)}
                           className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-gradient-to-r from-[#3B6255] to-green-800 text-white text-sm font-semibold shadow-sm hover:shadow-md hover:scale-[1.03] active:scale-95 transition"
-                          title="Record the payment for this test"
+                          title="Receive payment for this patient's tests (one receipt)"
                         >
                           <Banknote className="w-4 h-4" /> Collect payment
                         </button>
@@ -599,6 +709,32 @@ export default function BillingPage() {
                         >
                           <Trash2 className="w-4 h-4" />
                         </button>
+                      </div>
+                    ) : billing.receipt_id ? (
+                      <div className="flex items-center gap-1">
+                        <button
+                          onClick={() => handlePrintReceipt(String(billing.receipt_id))}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-semibold text-[#3B6255] hover:bg-[#F0F4F1] transition"
+                          title="Print the receipt for this payment"
+                        >
+                          <Printer className="w-3.5 h-3.5" /> Receipt
+                        </button>
+                        {receiptLock(String(billing.receipt_id)) ? (
+                          <span
+                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-semibold text-gray-400 bg-gray-50 cursor-not-allowed"
+                            title={`${receiptLock(String(billing.receipt_id))} Lab work has started on a test in this receipt.`}
+                          >
+                            <Lock className="w-3.5 h-3.5" /> Void locked
+                          </span>
+                        ) : (
+                          <button
+                            onClick={() => handleVoidReceipt(String(billing.receipt_id))}
+                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-semibold text-gray-500 hover:text-red-700 hover:bg-red-50 transition"
+                            title="Void this receipt (a payment entered by mistake, before lab work starts)"
+                          >
+                            <Ban className="w-3.5 h-3.5" /> Void
+                          </button>
+                        )}
                       </div>
                     ) : (
                       undoLocks[String(billing.id)] ? (
@@ -642,68 +778,19 @@ export default function BillingPage() {
       </div>
 
 
-      {payTarget && (
-        <div className="fixed inset-0 bg-black/40 backdrop-blur-sm z-50 flex items-center justify-center p-4" style={{ animation: 'fadeIn 0.15s ease-out' }}>
-          <form
-            onSubmit={(e) => { e.preventDefault(); confirmPayment(); }}
-            className="bg-white rounded-2xl shadow-2xl max-w-md w-full overflow-hidden"
-          >
-            <div className="bg-gradient-to-r from-[#3B6255] to-green-900 text-white px-6 py-5 flex items-start justify-between gap-4">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-full bg-white/15 flex items-center justify-center"><Receipt className="w-5 h-5" /></div>
-                <div>
-                  <h3 className="text-lg font-bold">Collect payment</h3>
-                  <p className="text-sm text-[#CBDED3]">{payTarget.patient_name || payTarget.patientName}</p>
-                </div>
-              </div>
-              <button type="button" onClick={() => setPayTarget(null)} className="text-white/70 hover:text-white" aria-label="Close"><X className="w-5 h-5" /></button>
-            </div>
-
-            <div className="p-6 space-y-5">
-              {/* The amount is the first thing the cashier sees */}
-              <div className="rounded-xl bg-[#F0F4F1] border border-[#CBDED3] px-5 py-4 flex items-end justify-between">
-                <div>
-                  <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">Amount due</p>
-                  <p className="text-sm text-gray-700 mt-1">{payTarget.test_name || payTarget.testName}</p>
-                </div>
-                <p className="text-3xl font-bold text-[#15302A] tabular-nums">{peso(payTarget.amount)}</p>
-              </div>
-
-              <div>
-                <label className="block text-sm font-semibold text-gray-700 mb-2">
-                  Official Receipt (OR) No. <span className="text-gray-400 font-normal">(recommended)</span>
-                </label>
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  value={orNumber}
-                  onChange={(e) => setOrNumber(e.target.value)}
-                  placeholder="e.g. 0012345"
-                  autoFocus
-                  className="w-full px-4 py-3 text-lg border-2 border-gray-300 rounded-lg text-gray-800 bg-white focus:border-[#3B6255] focus:ring-2 focus:ring-[#3B6255]/30 outline-none tracking-wide"
-                />
-                <p className="text-xs text-gray-500 mt-2">Press <b>Enter</b> to confirm. Today’s date is recorded as the payment date.</p>
-              </div>
-            </div>
-
-            <div className="bg-gray-50 border-t border-gray-200 px-6 py-4 flex justify-end gap-3">
-              <button
-                type="button"
-                onClick={() => setPayTarget(null)}
-                className="px-5 py-2.5 text-gray-700 rounded-lg hover:bg-gray-100 font-semibold"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={paying}
-                className="inline-flex items-center gap-2 px-6 py-2.5 bg-gradient-to-r from-[#3B6255] to-green-800 text-white rounded-lg hover:shadow-lg font-semibold disabled:opacity-60"
-              >
-                <CheckCircle className="w-4 h-4" /> {paying ? 'Recording…' : `Confirm ${peso(payTarget.amount)}`}
-              </button>
-            </div>
-          </form>
-        </div>
+      {payDialog && (
+        <ReceivePaymentDialog
+          bills={billings.map((b) => ({ ...b, status: b.status || b.paymentStatus || 'unpaid', patient_name: b.patient_name || b.patientName, test_name: b.test_name || b.testName })) as any}
+          initialPatientKey={payDialog.patientKey}
+          initialRequestId={payDialog.requestId}
+          busy={payBusy}
+          error={payError}
+          done={payDone}
+          discountsAvailable={receiptsAvailable}
+          onSubmit={submitPayment}
+          onPrint={handlePrintReceipt}
+          onClose={() => { setPayDialog(null); setPayDone(null); setPayError(null); }}
+        />
       )}
 
       {toast && (

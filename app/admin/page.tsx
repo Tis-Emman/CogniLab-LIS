@@ -111,7 +111,7 @@ export default function AdminOverviewPage() {
   };
   const revenueThisMonth = bills
     .filter(b => b.status === 'paid' && (paidDay(b) || '').startsWith(month))
-    .reduce((s, b) => s + (Number(b.amount) || 0), 0);
+    .reduce((s, b) => s + (Number(b.amount) || 0) - (Number((b as any).discount_amount) || 0), 0);
   const unpaidCount = bills.filter(b => b.status !== 'paid').length;
 
   if (loading) {
