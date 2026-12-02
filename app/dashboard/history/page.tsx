@@ -10,7 +10,9 @@ import {
   Loader,
   ShieldCheck,
 } from "lucide-react";
-import { fetchAuditLogs } from "@/lib/database";
+import { fetchAuditLogs, logActivity } from "@/lib/database";
+import { useAuth } from "@/lib/authContext";
+import { LAB_NAME } from "@/config/constants";
 
 interface AuditLog {
   id: string;
@@ -20,13 +22,25 @@ interface AuditLog {
   ip_address?: string;
   description?: string;
   resource_type?: string;
+  encryption_key?: string;
 }
+
+const formatTimestamp = (iso?: string) =>
+  iso
+    ? new Date(iso).toLocaleString("en-US", {
+        year: "numeric", month: "2-digit", day: "2-digit",
+        hour: "2-digit", minute: "2-digit", second: "2-digit",
+        hour12: true, timeZone: "Asia/Manila",
+      })
+    : "";
 
 export default function AccessHistoryPage() {
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
   const [loading, setLoading] = useState(true);
   const [filterAction, setFilterAction] = useState<string>("");
   const [filterUser, setFilterUser] = useState<string>("");
+  const [exportError, setExportError] = useState<string | null>(null);
+  const { user } = useAuth();
 
   // Load audit logs
   useEffect(() => {
@@ -90,6 +104,82 @@ export default function AccessHistoryPage() {
       return false;
     return true;
   });
+
+  // Opens the filtered audit log as a printable page; "Save as PDF" in the print dialog makes the file.
+  const exportPdf = () => {
+    setExportError(null);
+    if (filteredLogs.length === 0) {
+      setExportError("There are no audit records to export with the current filters.");
+      return;
+    }
+    const win = window.open("", "_blank");
+    if (!win) {
+      setExportError("The export window was blocked. Allow pop-ups for this site and try again.");
+      return;
+    }
+    const esc = (v?: string | null) =>
+      String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c] as string));
+    const cap = (v: string) => v.charAt(0).toUpperCase() + v.slice(1);
+    const generated = new Date().toLocaleString("en-PH", { timeZone: "Asia/Manila", dateStyle: "long", timeStyle: "short" });
+    const filters = [
+      filterAction ? `Action: ${cap(filterAction)}` : "",
+      filterUser ? `User: "${filterUser}"` : "",
+    ].filter(Boolean).join(", ") || "All records";
+    const body = filteredLogs
+      .map((log) => `<tr>
+        <td class="nowrap">${esc(formatTimestamp(log.created_at))}</td>
+        <td>${esc(log.user_name)}</td>
+        <td class="mono">${esc(log.encryption_key) || "&mdash;"}</td>
+        <td><span class="act act-${esc(log.action)}">${esc(cap(log.action || ""))}</span></td>
+        <td>${esc(log.resource_type) || "&mdash;"}</td>
+        <td>${esc(log.description) || "&mdash;"}</td>
+        <td class="mono">${esc(log.ip_address) || "&mdash;"}</td></tr>`)
+      .join("");
+    const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Manila" });
+    win.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Audit Log - ${esc(today)}</title>
+<style>
+  @page{size:A4 landscape;margin:12mm}
+  body{font-family:Arial,sans-serif;padding:32px;color:#111}
+  h1{margin:0;font-size:22px;color:#3B6255} .sub{color:#555;font-size:12px;margin-top:4px}
+  .summary{display:flex;gap:16px;margin:20px 0;flex-wrap:wrap}
+  .box{border:1px solid #ddd;border-radius:6px;padding:10px 14px;min-width:150px;font-size:12px;color:#555}
+  .box b{display:block;font-size:18px;margin-top:2px;color:#111}
+  table{width:100%;border-collapse:collapse;font-size:11px}
+  thead{display:table-header-group} tr{page-break-inside:avoid}
+  th{background:#3B6255;color:#fff;text-align:left;padding:7px 8px}
+  td{padding:6px 8px;border-bottom:1px solid #eee;vertical-align:top} tr:nth-child(even) td{background:#f8f8f8}
+  .nowrap{white-space:nowrap} .mono{font-family:Consolas,monospace;white-space:nowrap}
+  .act{font-weight:bold} .act-delete{color:#b91c1c} .act-edit{color:#a16207} .act-login{color:#15803d}
+  .actions{margin-bottom:16px} button{padding:8px 16px;background:#3B6255;color:#fff;border:0;border-radius:6px;cursor:pointer;font-weight:bold}
+  .foot{margin-top:16px;font-size:10px;color:#777}
+  @media print{.actions{display:none} body{padding:0} th,td{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
+</style></head><body>
+<div class="actions"><button onclick="window.print()">Print / Save as PDF</button></div>
+<h1>${esc(LAB_NAME)} &mdash; Access History &amp; Audit Log</h1>
+<div class="sub">Generated ${esc(generated)} by ${esc(user?.full_name || "Unknown User")} &middot; Filter: ${esc(filters)}</div>
+<div class="summary">
+  <div class="box">Records<b>${filteredLogs.length}</b></div>
+  <div class="box">Users<b>${new Set(filteredLogs.map((l) => l.user_name)).size}</b></div>
+  <div class="box">Logins<b>${filteredLogs.filter((l) => l.action === "login").length}</b></div>
+</div>
+<table><thead><tr><th>Timestamp</th><th>User</th><th>Audit ID</th><th>Action</th><th>Resource</th><th>Description</th><th>IP Address</th></tr></thead>
+<tbody>${body}</tbody></table>
+<div class="foot">CogniLab LIS &middot; Confidential: for authorized audit use only.</div>
+</body></html>`);
+    win.document.close();
+    win.focus();
+    setTimeout(() => win.print(), 300);
+    // Exporting the audit log is itself recorded
+    logActivity({
+      user_id: user?.id,
+      user_name: user?.full_name || "Unknown User",
+      encryption_key: user?.encryption_key || "",
+      action: "download",
+      resource: "Audit Log",
+      resource_type: "Audit Log",
+      description: `Exported ${filteredLogs.length} audit record(s) as PDF (${filters})`,
+    }).then(loadAuditLogs).catch(() => {});
+  };
 
   const uniqueUsers = [...new Set(auditLogs.map((log) => log.user_name))];
   const uniqueActions = [...new Set(auditLogs.map((log) => log.action))];
@@ -219,11 +309,19 @@ export default function AccessHistoryPage() {
             <h2 className="text-2xl font-bold text-gray-800">
               Audit Log Records ({filteredLogs.length})
             </h2>
-            <button className="px-4 py-2 text-sm font-semibold text-gray-700 bg-gray-100 hover:bg-gray-200 rounded-lg transition flex items-center gap-2">
+            <button
+              onClick={exportPdf}
+              disabled={loading}
+              title="Opens the filtered records, ready to save as PDF"
+              className="px-4 py-2 text-sm font-semibold text-gray-700 bg-gray-100 hover:bg-gray-200 rounded-lg transition flex items-center gap-2 disabled:opacity-50"
+            >
               <Download className="w-4 h-4" />
               Export as PDF
             </button>
           </div>
+          {exportError && (
+            <p className="mt-3 text-sm text-red-600">{exportError}</p>
+          )}
         </div>
 
         {loading ? (
@@ -289,18 +387,7 @@ export default function AccessHistoryPage() {
                       {log.description || "—"}
                     </td>
                     <td className="py-4 px-8 font-mono text-sm text-gray-600">
-                      {log.created_at
-                        ? new Date(log.created_at).toLocaleString("en-US", {
-                            year: "numeric",
-                            month: "2-digit",
-                            day: "2-digit",
-                            hour: "2-digit",
-                            minute: "2-digit",
-                            second: "2-digit",
-                            hour12: true,
-                            timeZone: "Asia/Manila",
-                          })
-                        : "—"}
+                      {formatTimestamp(log.created_at) || "—"}
                     </td>
                     <td className="py-4 px-8 font-mono text-sm text-gray-600">
                       {log.ip_address || "—"}
